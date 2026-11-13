@@ -1,0 +1,145 @@
+package purge
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/cadu/tatu/internal/core"
+)
+
+// setup cria um HOME temporário com raiz de projetos configurada.
+func setup(t *testing.T, projects string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cfgDir := filepath.Join(home, ".config", "tatu")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "purge_roots"), []byte(projects), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func makeArtifact(t *testing.T, base, name string, size int64, age time.Duration) string {
+	t.Helper()
+	dir := filepath.Join(base, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "payload.bin"), make([]byte, size), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-age)
+	if err := os.Chtimes(filepath.Join(dir, "payload.bin"), past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir, past, past); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// Artifact idle há muito tempo é elegível; recente não.
+func TestDiscoverAgeRule(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "app")
+	os.MkdirAll(proj, 0o755)
+	makeArtifact(t, proj, "node_modules", 4096, 30*24*time.Hour) // velho
+	makeArtifact(t, proj, "dist", 1024, time.Hour)               // recente
+
+	arts, err := Discover(7*24*time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arts) != 2 {
+		t.Fatalf("found %d artifacts, want 2", len(arts))
+	}
+	byName := map[string]Artifact{}
+	for _, a := range arts {
+		byName[a.Name] = a
+	}
+	if !byName["node_modules"].Eligible {
+		t.Error("node_modules idle 30d deveria ser elegível")
+	}
+	if byName["dist"].Eligible || byName["dist"].Reason != "active (younger than threshold)" {
+		t.Errorf("dist recente não deveria ser elegível: %+v", byName["dist"])
+	}
+}
+
+// Proteções: .git aninhado e chave de deploy tornam o artifact intocável.
+func TestDiscoverProtections(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "app")
+	os.MkdirAll(proj, 0o755)
+	nm := makeArtifact(t, proj, "node_modules", 4096, 30*24*time.Hour)
+	os.MkdirAll(filepath.Join(nm, ".git"), 0o755) // repo aninhado!
+
+	proj2 := filepath.Join(home, "www", "app2")
+	os.MkdirAll(proj2, 0o755)
+	tgt := makeArtifact(t, proj2, "target", 2048, 30*24*time.Hour)
+	os.WriteFile(filepath.Join(tgt, "id_ed25519"), []byte("KEY"), 0o600)
+
+	arts, err := Discover(7*24*time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range arts {
+		if a.Eligible {
+			t.Fatalf("artifact protegido marcado elegível: %+v", a)
+		}
+		if a.Reason == "" {
+			t.Fatalf("proteção sem motivo: %+v", a)
+		}
+	}
+}
+
+// Execute só deleta elegíveis; protegidos ficam intactos. Oplog registra.
+func TestExecuteOnlyEligible(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "app")
+	os.MkdirAll(proj, 0o755)
+	nm := makeArtifact(t, proj, "node_modules", 4096, 30*24*time.Hour)
+	tgt := makeArtifact(t, proj, "target", 2048, time.Hour) // ativo
+
+	arts, err := Discover(7*24*time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, _ := core.NewOpLog()
+	total := Execute(arts, 7*24*time.Hour, log)
+	if total != 4096 {
+		t.Fatalf("total = %d, want 4096", total)
+	}
+	if _, err := os.Stat(nm); !os.IsNotExist(err) {
+		t.Error("node_modules elegível deveria ter sido removido")
+	}
+	if _, err := os.Stat(tgt); err != nil {
+		t.Error("target ativo deveria ficar intacto")
+	}
+	recs, _ := log.Read()
+	if len(recs) != 1 || recs[0].Reason != "purge:artifact" {
+		t.Fatalf("oplog deveria registrar 1 purge, got %+v", recs)
+	}
+}
+
+// Raízes custom substituem defaults; arquivo inexistente usa defaults.
+func TestRootsConfig(t *testing.T) {
+	home := setup(t, "~/work/clients\n# comentário\n")
+	rs, err := Roots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || rs[0] != "~/work/clients" {
+		t.Fatalf("roots = %v, want [~/work/clients]", rs)
+	}
+
+	os.Remove(filepath.Join(home, ".config", "tatu", "purge_roots"))
+	rs, err = Roots()
+	if err != nil || len(rs) != len(DefaultRoots) {
+		t.Fatalf("sem config deveria usar defaults, got %v (%v)", rs, err)
+	}
+}

@@ -1,0 +1,225 @@
+// Package purge encontra artefatos rebuildáveis de projetos (node_modules,
+// target, dist…) com regra de idade. Proteções (ADR-011): artifact com
+// .git aninhado, chave de deploy ou idade não verificável NUNCA é
+// candidato. Idade = atividade mais recente dentro do artifact (scan.Entry.ModTime).
+package purge
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/cadu/tatu/internal/core"
+	"github.com/cadu/tatu/internal/scan"
+	"github.com/cadu/tatu/internal/ui"
+)
+
+// DefaultRoots são as raízes de projetos escaneadas quando não há config.
+var DefaultRoots = []string{
+	"~/Projects", "~/GitHub", "~/dev", "~/src", "~/code", "~/www",
+}
+
+// Artifacts são os nomes de diretório considerados rebuildáveis.
+// "build" e "dist" são permitidos SÓ com as proteções de .git/chaves,
+// porque teoricamente podem conter arquivo autoral.
+var Artifacts = []string{"node_modules", "target", "dist", "build", ".build", ".next", ".turbo", "vendor"}
+
+// KeyPatterns: arquivo com um desses nomes dentro do artifact = protegido.
+var KeyPatterns = []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_x25519"}
+
+// ConfigPath é o arquivo de raízes customizadas (um caminho por linha).
+// Presente e legível = substitui DefaultRoots. Presente e ilegível = erro
+// (fail-closed, mesma regra da whitelist).
+func ConfigPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config", "tatu", "purge_roots")
+}
+
+// Roots resolve as raízes ativas.
+func Roots() ([]string, error) {
+	data, err := os.ReadFile(ConfigPath())
+	if os.IsNotExist(err) {
+		return DefaultRoots, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var roots []string
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		roots = append(roots, line)
+	}
+	if len(roots) == 0 {
+		return DefaultRoots, nil
+	}
+	return roots, nil
+}
+
+// Artifact é um candidato encontrado.
+type Artifact struct {
+	Project  string        `json:"project"` // raiz do projeto (~/…)
+	Name     string        `json:"name"`    // node_modules, target…
+	Path     string        `json:"path"`
+	Size     int64         `json:"size"`
+	Files    int64         `json:"files"`
+	Idle     time.Duration `json:"idle"`
+	Eligible bool          `json:"eligible"`
+	Reason   string        `json:"reason,omitempty"` // por que não é elegível
+}
+
+// Discover escaneia as raízes (até maxDepth níveis) procurando artifacts.
+// onProject é chamado ao terminar cada raiz (feedback ao vivo).
+func Discover(olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
+	roots, err := Roots()
+	if err != nil {
+		return nil, err
+	}
+	cutoff := time.Now().Add(-olderThan)
+	var out []Artifact
+	for _, root := range roots {
+		r := expand(root)
+		if _, err := os.Stat(r); err != nil {
+			if onProject != nil {
+				onProject(root, 0)
+			}
+			continue
+		}
+		found := 0
+		walkArtifacts(r, maxDepth, func(dir string) {
+			found++
+			out = append(out, inspectArtifact(dir, cutoff))
+		})
+		if onProject != nil {
+			onProject(root, found)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Size > out[j].Size })
+	return out, nil
+}
+
+const maxDepth = 6
+
+// walkArtifacts desce até maxDepth procurando diretórios com nome de
+// artifact; ao achar um, NÃO desce dentro dele (é o alvo inteiro).
+func walkArtifacts(dir string, depth int, fn func(string)) {
+	if depth <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") && !isArtifact(e.Name()) {
+			continue
+		}
+		if isArtifact(e.Name()) {
+			fn(filepath.Join(dir, e.Name()))
+			continue // não desce dentro do artifact
+		}
+		walkArtifacts(filepath.Join(dir, e.Name()), depth-1, fn)
+	}
+}
+
+func isArtifact(name string) bool {
+	for _, a := range Artifacts {
+		if name == a {
+			return true
+		}
+	}
+	return false
+}
+
+func inspectArtifact(dir string, cutoff time.Time) Artifact {
+	a := Artifact{
+		Project: ui.TrimHome(filepath.Dir(dir)),
+		Name:    filepath.Base(dir),
+		Path:    dir,
+	}
+	// Proteções primeiro (mesmo sem medir tamanho).
+	if nested, _ := dirExists(filepath.Join(dir, ".git")); nested {
+		a.Reason = "contains .git (nested repo)"
+		return a
+	}
+	if reason := hasKeyMaterial(dir); reason != "" {
+		a.Reason = reason
+		return a
+	}
+	e := scan.Dir(dir)
+	a.Size, a.Files = e.Size, e.Files
+	if e.ModTime.IsZero() {
+		a.Reason = "age unverifiable"
+		return a
+	}
+	a.Idle = time.Since(e.ModTime)
+	if !e.ModTime.Before(cutoff) {
+		a.Reason = "active (younger than threshold)"
+		return a
+	}
+	a.Eligible = true
+	return a
+}
+
+func dirExists(p string) (bool, error) {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir(), err
+}
+
+// hasKeyMaterial procura um nível de chaves de deploy (padrão raso,
+// barato): raiz do artifact e subnível imediato.
+func hasKeyMaterial(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		for _, k := range KeyPatterns {
+			if n == k || n == k+".pub" {
+				return "contains deployment key: " + n
+			}
+		}
+		if strings.HasSuffix(n, ".pem") || strings.HasSuffix(n, ".key") || strings.HasSuffix(n, ".pfx") {
+			return "contains key material: " + n
+		}
+	}
+	return ""
+}
+
+// Execute deleta permanentemente os artifacts elegíveis, via core.PurgeRemove
+// (funil + oplog). Protegidos e ativos são pulados com motivo (nunca
+// deletados). No limite da deleção as proteções e a idade são RE-checadas:
+// o que mudou entre preview e execução é decidido pelo estado atual.
+func Execute(arts []Artifact, olderThan time.Duration, log *core.OpLog) int64 {
+	var total int64
+	for _, a := range arts {
+		if !a.Eligible {
+			continue
+		}
+		re := inspectArtifact(a.Path, time.Now().Add(-olderThan))
+		if !re.Eligible {
+			continue // protegeu ou ativou desde o preview: fica
+		}
+		if err := core.PurgeRemove(a.Path, a.Size, log); err != nil {
+			continue
+		}
+		total += a.Size
+	}
+	return total
+}
+
+func expand(p string) string {
+	if strings.HasPrefix(p, "~") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	return p
+}

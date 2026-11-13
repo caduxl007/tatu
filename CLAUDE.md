@@ -1,0 +1,83 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+@AGENTS.md
+
+AGENTS.md (imported above) is the binding contract: safety non-negotiables,
+verification standard, commit/CHANGELOG/ADR rules. This file only adds what
+you need to navigate the code; it does not restate those rules.
+
+## Commands
+
+```sh
+make build                                   # bin/tatu, Version via git describe
+go test -race ./...                          # required before declaring done
+go test -race ./internal/clean -run TestWhitelist   # single package / test pattern
+go vet ./... && gofmt -l .                   # gofmt -l must print nothing
+./bin/tatu clean --dry-run --json             # same smoke CI runs (dry-run only)
+```
+
+CI (`.github/workflows/ci.yml`, macos-latest) runs vet, `go test -race`, build,
+and dry-run smoke; `v*` tags build darwin arm64/amd64 binaries + checksums.
+No external Go dependencies (ADR-006) — keep it stdlib-only.
+
+## Language
+
+Code comments, docs (`README.md`, `docs/SAFETY.md`, `docs/DECISIONS.md`) and
+user-facing CLI messages are in Portuguese. Commit messages are in English
+(AGENTS.md). Match the surrounding language when editing.
+
+## Architecture
+
+Three deletion surfaces, each a plan → review → execute pipeline, all ending
+in `internal/core` and the JSONL oplog (`~/Library/Logs/tatu/operations.log`,
+read back by `tatu history`):
+
+| Surface | Package | Guard | Destination |
+|---|---|---|---|
+| `tatu clean` | `internal/clean` | `core.ValidateCleanPath` (allowlist `core.AllowedCleanRoots`) + user whitelist | permanent for rebuildable caches, `core.MoveToTrash` when `Target.Trash` |
+| `tatu purge` | `internal/purge` | age cutoff, nested `.git` / SSH key-material checks, configurable roots (ADR-011) | `core.PurgeRemove` (permanent, deliberately outside the allowlist) |
+| `tatu uninstall` | `internal/uninstall` | exact bundle ID / app name, app not running, bundle under `AppsRoots` (ADR-010) | always Trash; leftovers only with `--with-data` (`Plan.WithData`) |
+
+Key cross-file invariants:
+
+- **Plan and Execute share predicates.** `clean.PlanWithOpts` and
+  `ExecuteWithOpts` use the same age predicate (`childEligible`); `purge.Execute`
+  re-runs `inspectArtifact` at deletion time. Preview must equal action — if
+  you change one side, change the other and test both.
+- **Nested target claims.** `clean.nestedTargets` lets a broad target
+  (`~/Library/Caches`) skip subtrees owned by narrower targets (Yarn, npm…), so
+  sizes aren't double-counted and a whitelisted/refused narrow target survives
+  cleaning of its parent. Adding a target under an existing one relies on this.
+- **Refusals and skips are data, not errors.** `PlanItem.Error` ("refused: …"),
+  `PlanItem.Whitelisted`, `uninstall.Plan.Refusal`, `purge.Artifact.Eligible`
+  carry the reason; Execute logs them as `ModeSkipped` instead of acting.
+- **Whitelist load is inside `clean.PlanWithOpts`** — a malformed/unreadable
+  `~/.config/tatu/whitelist` fails the whole plan (ADR-008).
+- `core.resolve` resolves symlinks via the nearest existing ancestor (ADR-007);
+  allowlist comparisons are on resolved paths, and `core` honours `$HOME`, which
+  is what makes `t.Setenv("HOME", t.TempDir())` tests hermetic.
+- `internal/scan` does size walks (with skip lists and progress callbacks) and a
+  deadline-bounded `Tree` returning `partial`/`complete` status (ADR-005); a
+  partial result must never drive deletion.
+- `internal/status` is read-only metrics (disk, `vm_stat`, `sysctl`); `Watch`
+  emits NDJSON for `status --watch`.
+- `internal/ui` is TTY-only presentation (spinner, sizes); `--json` output paths
+  must stay stable because the menu bar app parses them.
+
+`cmd/tatu/main.go` is a single-file subcommand dispatcher (`clean`, `scan`,
+`status`, `history`, `whitelist`, `uninstall`, `purge`, `version`) wiring flags
+to the packages above, including the `--yes` / typed-confirmation gate.
+
+`app/CleanBar/CleanBarApp.swift` is a SwiftUI menu bar app with no Xcode
+project checked in (see `app/README.md`). It never deletes anything itself —
+it shells out to the installed `tatu` binary and consumes its JSON.
+
+## Where to look first
+
+- New cleanup target → `clean.DefaultTargets()`, `internal/clean/targets_test.go`
+  (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
+  and an edit to `core.AllowedCleanRoots`.
+- Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
+  `docs/DECISIONS.md` (ADR-001…012, plus a "Pendentes" list of open decisions).

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race ./...
+      - name: Build
+        run: make build
+      - name: Smoke (dry-run only, nunca limpeza real)
+        run: |
+          ./bin/tatu version
+          ./bin/tatu clean --dry-run --json > /dev/null && echo "dry-run ok"
+          ./bin/tatu status --json > /dev/null && echo "status ok"
+
+  release:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build release binaries
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/}
+          mkdir -p dist
+          GOOS=darwin GOARCH=arm64 go build -ldflags "-X main.Version=$VERSION" -o dist/tatu-$VERSION-darwin-arm64 ./cmd/tatu
+          GOOS=darwin GOARCH=amd64 go build -ldflags "-X main.Version=$VERSION" -o dist/tatu-$VERSION-darwin-amd64 ./cmd/tatu
+          shasum -a 256 dist/* > dist/checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/tatu-*
+            dist/checksums.txt
+          generate_release_notes: true

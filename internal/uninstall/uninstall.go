@@ -1,0 +1,272 @@
+// Package uninstall remove apps com seus leftovers, com evidência exata
+// de bundle. Regras (ADR-010): matching exato por bundle ID ou nome
+// exato do app — nunca vendor-prefix ou wildcard; tudo para a Lixeira;
+// app em execução é recusado; Group Containers são pulados (compartilhados).
+package uninstall
+
+import (
+	"encoding/xml"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/cadu/tatu/internal/core"
+	"github.com/cadu/tatu/internal/scan"
+)
+
+// AppsRoots são os únicos lugares onde bundles .app podem ser desinstalados.
+// Variável (não const) para os testes rodarem herméticos — produção usa o default.
+var AppsRoots = []string{"/Applications", "~/Applications"}
+
+// App é um bundle .app instalado.
+type App struct {
+	Name       string `json:"name"`
+	BundleID   string `json:"bundle_id"`
+	Executable string `json:"executable,omitempty"`
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	Running    bool   `json:"running"`
+}
+
+// LeftoverKind classifica o arquivo órfão ligado ao app.
+type LeftoverKind string
+
+const (
+	LeftoverData      LeftoverKind = "data"       // Application Support
+	LeftoverCache     LeftoverKind = "cache"      // Caches
+	LeftoverPref      LeftoverKind = "preference" // Preferences
+	LeftoverLog       LeftoverKind = "log"        // Logs
+	LeftoverContainer LeftoverKind = "container"  // Containers/WebKit/SavedState
+)
+
+// Leftover é um caminho ligado ao app por evidência exata.
+type Leftover struct {
+	Path     string       `json:"path"`
+	Kind     LeftoverKind `json:"kind"`
+	Size     int64        `json:"size"`
+	Evidence string       `json:"evidence"` // "bundle-id" | "app-name"
+}
+
+// readInfoPlist usa decoder sequencial sobre o XML convertido.
+// readInfoPlist converte para XML (via plutil; nunca parsear saída de
+// `plutil -p`, que é instável) e extrai bundle ID e executable.
+// Decoder sequencial: chave atual captura o PRÓXIMO <string>, sem
+// depender de alinhamento de índices entre listas paralelas.
+func readInfoPlist(appPath string) (bundleID, executable string, err error) {
+	plistPath := filepath.Join(appPath, "Contents", "Info.plist")
+	if _, statErr := os.Stat(plistPath); statErr != nil {
+		return "", "", fmt.Errorf("sem Info.plist: %w", statErr)
+	}
+	out, err := exec.Command("plutil", "-convert", "xml1", "-o", "-", plistPath).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("plutil: %w", err)
+	}
+	dec := xml.NewDecoder(strings.NewReader(string(out)))
+	var currentKey string
+	for {
+		tok, terr := dec.Token()
+		if terr != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "key" {
+				var k string
+				if dec.DecodeElement(&k, &t) == nil {
+					currentKey = k
+				}
+			} else if t.Name.Local == "string" && currentKey != "" {
+				var s string
+				if dec.DecodeElement(&s, &t) == nil {
+					switch currentKey {
+					case "CFBundleIdentifier":
+						bundleID = s
+					case "CFBundleExecutable":
+						executable = s
+					}
+				}
+				currentKey = ""
+			}
+		}
+	}
+	if bundleID == "" {
+		return "", "", fmt.Errorf("Info.plist sem CFBundleIdentifier")
+	}
+	return bundleID, executable, nil
+}
+
+// ListApps retorna os apps instalados nos AppsRoots.
+// Apps sem Info.plist válido são pulados (não são desinstaláveis com segurança).
+func ListApps() []App {
+	var apps []App
+	for _, root := range AppsRoots {
+		entries, err := os.ReadDir(expand(root))
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !strings.HasSuffix(e.Name(), ".app") {
+				continue
+			}
+			path := filepath.Join(expand(root), e.Name())
+			bundleID, executable, err := readInfoPlist(path)
+			if err != nil {
+				continue
+			}
+			name := strings.TrimSuffix(e.Name(), ".app")
+			entry := scan.Dir(path)
+			app := App{
+				Name: name, BundleID: bundleID, Executable: executable,
+				Path: path, Size: entry.Size,
+				Running: isRunning(executable),
+			}
+			apps = append(apps, app)
+		}
+	}
+	return apps
+}
+
+// isRunning checa se o executável roda AGORA. pgrep -x é match literal
+// exato — nunca ERE (o bundle controla essa string).
+// Executable vazio ou pgrep indisponível = "não rodando" (o gate
+// definitivo é o bundle inteiro ir para a Lixeira, reversível).
+func isRunning(executable string) bool {
+	if executable == "" {
+		return false
+	}
+	out, err := exec.Command("pgrep", "-x", "--", executable).Output()
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(out)) != ""
+}
+
+// leftoverCandidates define onde procurar e com qual evidência.
+// Sempre nome/ID EXATO; nada de prefixo de vendor.
+type candidate struct {
+	dir      string
+	suffix   string // sufixo do nome do arquivo/diretório
+	kind     LeftoverKind
+	byBundle bool // true = casa com bundle ID; senão casa com nome do app
+}
+
+func candidatesFor(app App) []Leftover {
+	home := expand("~")
+	name := app.Name
+	id := app.BundleID
+	cands := []candidate{
+		{dir: "Library/Application Support", suffix: name, kind: LeftoverData},
+		{dir: "Library/Application Support", suffix: id, kind: LeftoverData, byBundle: true},
+		{dir: "Library/Caches", suffix: id, kind: LeftoverCache, byBundle: true},
+		{dir: "Library/Caches", suffix: name, kind: LeftoverCache},
+		{dir: "Library/Preferences", suffix: id + ".plist", kind: LeftoverPref, byBundle: true},
+		{dir: "Library/Logs", suffix: name, kind: LeftoverLog},
+		{dir: "Library/Saved Application State", suffix: id + ".savedState", kind: LeftoverContainer, byBundle: true},
+		{dir: "Library/WebKit", suffix: id, kind: LeftoverContainer, byBundle: true},
+		{dir: "Library/Containers", suffix: id, kind: LeftoverContainer, byBundle: true},
+	}
+	var out []Leftover
+	for _, c := range cands {
+		p := filepath.Join(home, c.dir, c.suffix)
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		ev := "app-name"
+		if c.byBundle {
+			ev = "bundle-id"
+		}
+		out = append(out, Leftover{
+			Path:     p,
+			Kind:     c.kind,
+			Size:     scan.Dir(p).Size,
+			Evidence: ev,
+		})
+	}
+	return out
+}
+
+// Plan é o plano de uninstall revisável.
+type Plan struct {
+	App         App        `json:"app"`
+	Refusal     string     `json:"refusal,omitempty"` // motivo de recusa (running, system...)
+	BundleBytes int64      `json:"bundle_bytes"`
+	Leftovers   []Leftover `json:"leftovers"`
+	// WithData: quando true, leftovers também entram na remoção.
+	WithData bool `json:"with_data"`
+}
+
+// PlanUninstall monta o plano para um bundle ID.
+func PlanUninstall(bundleID string, withData bool) (*Plan, error) {
+	for _, a := range ListApps() {
+		if a.BundleID != bundleID {
+			continue
+		}
+		p := &Plan{App: a, BundleBytes: a.Size, WithData: withData}
+		if a.Running {
+			p.Refusal = "app está em execução — feche-o antes de desinstalar"
+		}
+		if !strings.HasSuffix(a.Path, ".app") || !underAppsRoot(a.Path) {
+			p.Refusal = "bundle fora das raízes de apps conhecidas"
+		}
+		p.Leftovers = candidatesFor(a)
+		return p, nil
+	}
+	return nil, fmt.Errorf("app com bundle ID %q não encontrado em %s", bundleID, strings.Join(AppsRoots, ", "))
+}
+
+func underAppsRoot(path string) bool {
+	for _, root := range AppsRoots {
+		r := expand(root)
+		if path == r || strings.HasPrefix(path, r+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Execute move o bundle e (se WithData) os leftovers para a Lixeira.
+// Tudo reversível; toda ação logada.
+func Execute(p *Plan, dryRun bool, log *core.OpLog) (int64, error) {
+	if p.Refusal != "" {
+		if log != nil {
+			log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: p.App.Path, Reason: "refused: " + p.Refusal})
+		}
+		return 0, fmt.Errorf("uninstall recusado: %s", p.Refusal)
+	}
+	var total int64
+	if dryRun {
+		if log != nil {
+			log.Append(core.OpRecord{Mode: core.ModeDryRun, Action: "removed", Path: p.App.Path, Bytes: p.BundleBytes})
+		}
+		return p.BundleBytes, nil
+	}
+	if _, err := core.MoveToTrash(p.App.Path); err != nil {
+		return 0, fmt.Errorf("bundle para lixeira: %w", err)
+	}
+	total += p.BundleBytes
+	if log != nil {
+		log.Append(core.OpRecord{Mode: core.ModeTrash, Action: "removed", Path: p.App.Path, Bytes: p.BundleBytes})
+	}
+	if p.WithData {
+		for _, lo := range p.Leftovers {
+			if _, err := core.MoveToTrash(lo.Path); err != nil {
+				return total, fmt.Errorf("leftover %s: %w", lo.Path, err)
+			}
+			total += lo.Size
+			if log != nil {
+				log.Append(core.OpRecord{Mode: core.ModeTrash, Action: "removed", Path: lo.Path, Bytes: lo.Size, Reason: "leftover:" + lo.Evidence})
+			}
+		}
+	}
+	return total, nil
+}
+
+func expand(p string) string {
+	if strings.HasPrefix(p, "~") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	return p
+}

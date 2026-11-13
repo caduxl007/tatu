@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -290,12 +291,17 @@ func cmdUninstall(args []string) error {
 	list := fs.Bool("list", false, "lista apps instalados")
 	bundle := fs.String("bundle", "", "bundle ID do app a desinstalar")
 	withData := fs.Bool("with-data", false, "remove também dados pessoais (prefs, Application Support)")
+	leftovers := fs.Bool("leftovers", false, "limpa leftovers de apps JÁ desinstalados (órfãos)")
 	dryRun := fs.Bool("dry-run", false, "apenas prevê")
 	yes := fs.Bool("yes", false, "confirma execução real")
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	fs.Parse(args)
 
-	if *list || *bundle == "" {
+	if *leftovers {
+		return runOrphans(*dryRun, *yes, *asJSON)
+	}
+
+	if *list {
 		apps := uninstall.ListApps()
 		if *asJSON {
 			return json.NewEncoder(os.Stdout).Encode(apps)
@@ -312,12 +318,201 @@ func cmdUninstall(args []string) error {
 		return w.Flush()
 	}
 
-	plan, err := uninstall.PlanUninstall(*bundle, *withData)
+	if *bundle == "" {
+		return runInteractiveUninstall(*withData, *dryRun, *yes, *asJSON)
+	}
+	return runSingleUninstall(*bundle, *withData, *dryRun, *yes, *asJSON)
+}
+
+// runInteractiveUninstall é o fluxo do picker: seleciona apps → revisa →
+// confirma → executa em batch. Exige TTY (o Select recusa pipe).
+func runInteractiveUninstall(withData, dryRun, yes, asJSON bool) error {
+	apps := uninstall.ListApps()
+	if len(apps) == 0 {
+		fmt.Println("Nenhum app encontrado nas raízes:", strings.Join(uninstall.AppsRoots, ", "))
+		return nil
+	}
+	items := make([]ui.SelectItem, len(apps))
+	for i, a := range apps {
+		hint := ""
+		if a.Running {
+			hint = "rodando — feche antes"
+		}
+		items[i] = ui.SelectItem{
+			Label:    a.Name,
+			Right:    ui.HumanBytes(a.Size),
+			Detail:   a.BundleID,
+			Disabled: a.Running,
+			Hint:     hint,
+		}
+	}
+	res, err := ui.Select(os.Stdout, "Uninstall — selecione os apps", items)
 	if err != nil {
 		return err
 	}
+	if res.Aborted || len(res.Selected) == 0 {
+		fmt.Println("Nada selecionado.")
+		return nil
+	}
+	var ids []string
+	for _, i := range res.Selected {
+		ids = append(ids, apps[i].BundleID)
+	}
+	pm := uninstall.PlanMultiOf(ids, withData)
+	return runBatch(pm, dryRun, yes, asJSON)
+}
 
-	if !*dryRun && !*yes {
+// runBatch revisa e executa um plano múltiplo.
+func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
+	if !dryRun && !yes {
+		fi, statErr := os.Stdin.Stat()
+		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
+		if !isTTY {
+			return fmt.Errorf("uninstall: modo real exige --yes (ou --dry-run para preview)")
+		}
+		var names []string
+		for _, p := range pm.Plans {
+			names = append(names, p.App.Name)
+		}
+		fmt.Printf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.\nConfirmar? [digite SIM] ",
+			len(names), strings.Join(names, ", "))
+		var answer string
+		fmt.Scanln(&answer)
+		if answer != "SIM" {
+			return fmt.Errorf("uninstall: abortado pelo usuário")
+		}
+	}
+
+	log, err := core.NewOpLog()
+	if err != nil {
+		return err
+	}
+	var total int64
+	type result struct {
+		App   string `json:"app"`
+		Freed int64  `json:"freed"`
+		Note  string `json:"note,omitempty"`
+	}
+	var results []result
+	for _, p := range pm.Plans {
+		n, execErr := uninstall.Execute(p, dryRun, log)
+		note := ""
+		if execErr != nil {
+			note = execErr.Error()
+		} else if pm.SharedData[p.App.BundleID] {
+			note = "dados pessoais mantidos: outra cópia do app continua instalada"
+		}
+		total += n
+		results = append(results, result{p.App.Name, n, note})
+	}
+
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Plans   []uninstall.Plan `json:"plans"`
+			DryRun  bool             `json:"dry_run"`
+			Freed   int64            `json:"freed"`
+			Results interface{}      `json:"results"`
+		}{nilIfEmptyPlans(pm.Plans), dryRun, total, results})
+	}
+	mode := "PREVIEW (dry-run)"
+	if !dryRun {
+		mode = "EXECUTADO"
+	}
+	fmt.Printf("\033[1mUninstall — %s\033[0m\n", mode)
+	for _, r := range results {
+		line := fmt.Sprintf("  %-36s %12s", r.App, ui.HumanBytes(r.Freed))
+		if r.Note != "" {
+			line += "  " + ui.Dim + r.Note + ui.Reset
+		}
+		fmt.Println(line)
+	}
+	verb := "Freed"
+	if dryRun {
+		verb = "Would free"
+	}
+	fmt.Printf("\n%s %s\n", verb, ui.HumanBytes(total))
+	return nil
+}
+
+func nilIfEmptyPlans(plans []*uninstall.Plan) []uninstall.Plan {
+	out := make([]uninstall.Plan, 0, len(plans))
+	for _, p := range plans {
+		if p != nil {
+			out = append(out, *p)
+		}
+	}
+	return out
+}
+
+// runOrphans detecta e limpa leftovers de apps já desinstalados.
+func runOrphans(dryRun, yes, asJSON bool) error {
+	sp := ui.NewSpinner(os.Stderr, "Procurando leftovers órfãos…")
+	orphans := uninstall.FindOrphans()
+	if !asJSON {
+		if len(orphans) == 0 {
+			sp.Success("nenhum leftover órfão encontrado")
+			return nil
+		}
+		sp.Success(fmt.Sprintf("%d leftovers órfãos", len(orphans)))
+	} else {
+		sp.Stop()
+	}
+
+	if !dryRun && !yes {
+		fi, statErr := os.Stdin.Stat()
+		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
+		if !isTTY {
+			return fmt.Errorf("uninstall --leftovers: modo real exige --yes (ou --dry-run para preview)")
+		}
+		fmt.Printf("⚠  Mover %d leftovers órfãos para a Lixeira?\nConfirmar? [digite SIM] ", len(orphans))
+		var answer string
+		fmt.Scanln(&answer)
+		if answer != "SIM" {
+			return fmt.Errorf("uninstall: abortado pelo usuário")
+		}
+	}
+
+	log, err := core.NewOpLog()
+	if err != nil {
+		return err
+	}
+	total, errs := uninstall.ExecuteOrphans(orphans, dryRun, log)
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			DryRun  bool               `json:"dry_run"`
+			Orphans []uninstall.Orphan `json:"orphans"`
+			Freed   int64              `json:"freed"`
+			Errors  []string           `json:"errors,omitempty"`
+		}{dryRun, orphans, total, errStrings(errs)})
+	}
+	for _, o := range orphans {
+		fmt.Printf("  ✓ %-10s %12s  %s\n", o.Kind, ui.HumanBytes(o.Size), ui.TrimHome(o.Path))
+	}
+	for _, e := range errs {
+		fmt.Fprintf(os.Stderr, "  ✗ %v\n", e)
+	}
+	verb := "Freed"
+	if dryRun {
+		verb = "Would free"
+	}
+	fmt.Printf("\n%s %s\n", verb, ui.HumanBytes(total))
+	return nil
+}
+
+func errStrings(errs []error) []string {
+	var out []string
+	for _, e := range errs {
+		out = append(out, e.Error())
+	}
+	return out
+}
+
+func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error {
+	plan, err := uninstall.PlanUninstall(bundle, withData)
+	if err != nil {
+		return err
+	}
+	if !dryRun && !yes {
 		fi, statErr := os.Stdin.Stat()
 		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
 		if !isTTY {
@@ -335,15 +530,15 @@ func cmdUninstall(args []string) error {
 	if err != nil {
 		return err
 	}
-	total, err := uninstall.Execute(plan, *dryRun, log)
+	total, err := uninstall.Execute(plan, dryRun, log)
 
-	if *asJSON {
+	if asJSON {
 		out := struct {
 			Plan   *uninstall.Plan `json:"plan"`
 			DryRun bool            `json:"dry_run"`
 			Freed  int64           `json:"freed"`
 			Error  string          `json:"error,omitempty"`
-		}{plan, *dryRun, total, errToMsg(err)}
+		}{plan, dryRun, total, errToMsg(err)}
 		return json.NewEncoder(os.Stdout).Encode(out)
 	}
 	if err != nil {
@@ -351,19 +546,19 @@ func cmdUninstall(args []string) error {
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	mode := "PREVIEW (dry-run)"
-	if !*dryRun {
+	if !dryRun {
 		mode = "EXECUTADO"
 	}
 	fmt.Fprintf(w, "Uninstall %s — %s\n\n", plan.App.Name, mode)
 	fmt.Fprintf(w, "  Bundle → Lixeira              %12s\t%s\n", humanSize(plan.BundleBytes), plan.App.Path)
 	for _, lo := range plan.Leftovers {
 		action := "mantido (use --with-data)"
-		if *withData {
+		if withData {
 			action = "removido → Lixeira"
 		}
 		fmt.Fprintf(w, "  %-28s %12s\t%s [%s]\n", string(lo.Kind), humanSize(lo.Size), lo.Path, action)
 	}
-	fmt.Fprintf(w, "\n%s: %s\n", map[bool]string{true: "Would free", false: "Freed"}[*dryRun], humanSize(total))
+	fmt.Fprintf(w, "\n%s: %s\n", map[bool]string{true: "Would free", false: "Freed"}[dryRun], humanSize(total))
 	return w.Flush()
 }
 

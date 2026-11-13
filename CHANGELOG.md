@@ -5,6 +5,17 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 
 ## [Unreleased]
 
+### Added
+- `tatu uninstall` interativo: picker multi-seleção com busca (setas/j/k,
+  espaço marca, `a` todas, `/` busca, enter revisa) e execução em batch.
+  Sem TTY recusa com causa e próxima ação.
+- Sibling guard: com `--with-data`, apps com outra cópia instalada
+  mantêm os dados pessoais (nota no resultado).
+- `tatu uninstall --leftovers`: limpa leftovers de apps já desinstalados.
+  Guardas anti-falso-positivo: `com.apple.*` nunca, helpers/updaters
+  fora, installed-prefix guard (prefixo de bundle instalado protege o
+  candidato), matching exato, ≥3 labels. Tudo para a Lixeira.
+
 ### Changed
 - Projeto renomeado de clean-my-mac para **tatu** (ADR-012): binário
   `cmm` → `tatu`, módulo `github.com/cadu/tatu`, config em

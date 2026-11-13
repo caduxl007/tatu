@@ -166,6 +166,32 @@ aviso faria a proteção sumir em silêncio (regra 11) — qualquer rename
 futuro de caminho de config exige recusa fail-closed quando o caminho
 antigo existir.
 
+## ADR-013 — Uninstall interativo, batch e leftovers órfãos (2026-11-13)
+
+**Contexto:** elevar o uninstall ao nível do fluxo interativo de apps
+concorrentes: seleção múltipla de apps, execução em batch e limpeza de
+leftovers de apps já desinstalados.
+
+**Decisões:**
+1. **Picker interativo** (`tatu uninstall` sem flags): multi-seleção com
+   busca (ui.Select, stdlib-only, raw mode via `stty`). Sem TTY → recusa
+   com causa e próxima ação; batch programático usa `--bundle`/`--json`.
+   Apps rodando aparecem desabilitados com motivo.
+2. **Sibling guard.** Com `--with-data`, se outra cópia do mesmo bundle ID
+   continua instalada, os dados pessoais FICAM (nota explícita no
+   resultado). Dado compartilhado não é removido por decisão de um app só.
+3. **Órfãos (`uninstall --leftovers`)**: candidatos = nomes bundle-ID
+   (≥3 labels) nas raízes conhecidas que não estão instalados. Guardas
+   contra falso positivo, todos fechando para NÃO deletar:
+   (a) `com.apple.*` nunca; (b) helper/updater/launcher/xpc/service… não é
+   bundle principal; (c) **installed-prefix guard**: candidato cujo nome
+   tem um bundle instalado como prefixo em fronteira de label
+   (`com.microsoft.VSCode.ShipIt` vs `com.microsoft.VSCode` instalado)
+   fica — prefixo usado para RECUSAR, nunca para deletar; (d) matching
+   exato de nome. Achado em smoke real: os falsos positivos acima
+   existiam na primeira versão e caíram de 85 para 43 candidatos.
+4. Remoção de órfão é SEMPRE via Lixeira, com `--yes`/SIM e oplog.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Licença final da lib (MIT vs Apache-2.0) — ver CHANGELOG v0.1.0.

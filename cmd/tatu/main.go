@@ -358,7 +358,8 @@ func runInteractiveUninstall(withData, dryRun, yes, asJSON bool) error {
 	for _, i := range res.Selected {
 		ids = append(ids, apps[i].BundleID)
 	}
-	pm := uninstall.PlanMultiOf(ids, withData)
+	// reusa a listagem do picker: sem segundo scan entre enter e confirmação
+	pm := uninstall.PlanMultiOfApps(apps, ids, withData)
 	return runBatch(pm, dryRun, yes, asJSON)
 }
 

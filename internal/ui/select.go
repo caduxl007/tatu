@@ -65,12 +65,19 @@ func Select(w *os.File, title string, items []SelectItem) (*SelectResults, error
 	}
 
 	// Raw mode no terminal de controle (não nos pipes herdados).
-	stty := exec.Command("stty", "raw", "-echo")
-	stty.Stdin = tty
-	if out, serr := stty.CombinedOutput(); serr != nil {
+	// raw e sane usam o MESMO fd — restaurar sem o tty deixa o terminal
+	// em raw após a saída (shell "lagado" é o sintoma).
+	sttyRaw := exec.Command("stty", "raw", "-echo")
+	sttyRaw.Stdin = tty
+	if out, serr := sttyRaw.CombinedOutput(); serr != nil {
 		return nil, fmt.Errorf("stty raw: %v: %s", serr, strings.TrimSpace(string(out)))
 	}
-	defer func() { exec.Command("stty", "sane").Run() }()
+	restore := func() {
+		sttySane := exec.Command("stty", "sane")
+		sttySane.Stdin = tty
+		sttySane.Run()
+	}
+	defer restore()
 
 	state := &selectState{title: title, items: items, checked: make([]bool, len(items))}
 	buf := make([]byte, 16)

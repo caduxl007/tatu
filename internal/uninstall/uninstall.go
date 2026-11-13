@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/cadu/tatu/internal/core"
 	"github.com/cadu/tatu/internal/scan"
@@ -98,40 +100,94 @@ func readInfoPlist(appPath string) (bundleID, executable string, err error) {
 }
 
 // ListApps retorna os apps instalados nos AppsRoots.
-// Apps sem Info.plist válido são pulados (não são desinstaláveis com segurança).
+// Apps sem Info.plist válido são pulados (não são desinstaláveis com
+// segurança). Os bundles são medidos em PARALELO (bounded): 47 apps
+// serializados custavam ~10s; o walk é I/O de metadados, paraleliza bem.
 func ListApps() []App {
-	var apps []App
-	for _, root := range AppsRoots {
+	running := runningSet()
+
+	type slot struct {
+		rootIdx int
+		app     App
+		ok      bool
+	}
+	var candidates []struct {
+		rootIdx int
+		path    string
+	}
+	for ri, root := range AppsRoots {
 		entries, err := os.ReadDir(expand(root))
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if !strings.HasSuffix(e.Name(), ".app") {
-				continue
+			if strings.HasSuffix(e.Name(), ".app") {
+				candidates = append(candidates, struct {
+					rootIdx int
+					path    string
+				}{ri, filepath.Join(expand(root), e.Name())})
 			}
-			path := filepath.Join(expand(root), e.Name())
-			bundleID, executable, err := readInfoPlist(path)
+		}
+	}
+
+	slots := make([]slot, len(candidates))
+	sem := make(chan struct{}, maxParallel())
+	var wg sync.WaitGroup
+	for i, c := range candidates {
+		wg.Add(1)
+		go func(i int, c struct {
+			rootIdx int
+			path    string
+		}) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			bundleID, executable, err := readInfoPlist(c.path)
 			if err != nil {
-				continue
+				return // sem evidência de bundle: não é desinstalável
 			}
-			name := strings.TrimSuffix(e.Name(), ".app")
-			entry := scan.Dir(path)
-			app := App{
-				Name: name, BundleID: bundleID, Executable: executable,
-				Path: path, Size: entry.Size,
-				Running: isRunning(executable),
-			}
-			apps = append(apps, app)
+			entry := scan.Dir(c.path)
+			slots[i] = slot{c.rootIdx, App{
+				Name:       strings.TrimSuffix(filepath.Base(c.path), ".app"),
+				BundleID:   bundleID,
+				Executable: executable,
+				Path:       c.path,
+				Size:       entry.Size,
+				Running:    running[executable],
+			}, true}
+		}(i, c)
+	}
+	wg.Wait()
+
+	var apps []App
+	for _, s := range slots { // ordem estável: raízes na ordem declarada
+		if s.ok {
+			apps = append(apps, s.app)
 		}
 	}
 	return apps
 }
 
-// isRunning checa se o executável roda AGORA. pgrep -x é match literal
-// exato — nunca ERE (o bundle controla essa string).
-// Executable vazio ou pgrep indisponível = "não rodando" (o gate
-// definitivo é o bundle inteiro ir para a Lixeira, reversível).
+// runningSet lê a lista de processos UMA vez e indexa por nome do
+// executável (basename do comm). Match por igualdade exata de string —
+// nunca regex (o bundle controla CFBundleExecutable).
+func runningSet() map[string]bool {
+	set := map[string]bool{}
+	out, err := exec.Command("ps", "-axo", "comm=").Output()
+	if err != nil {
+		return set
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		set[filepath.Base(line)] = true
+	}
+	return set
+}
+
+// isRunning mantido para compatibilidade; prefira runningSet.
 func isRunning(executable string) bool {
 	if executable == "" {
 		return false
@@ -200,20 +256,24 @@ type Plan struct {
 // PlanUninstall monta o plano para um bundle ID.
 func PlanUninstall(bundleID string, withData bool) (*Plan, error) {
 	for _, a := range ListApps() {
-		if a.BundleID != bundleID {
-			continue
+		if a.BundleID == bundleID {
+			return planForApp(a, withData), nil
 		}
-		p := &Plan{App: a, BundleBytes: a.Size, WithData: withData}
-		if a.Running {
-			p.Refusal = "app está em execução — feche-o antes de desinstalar"
-		}
-		if !strings.HasSuffix(a.Path, ".app") || !underAppsRoot(a.Path) {
-			p.Refusal = "bundle fora das raízes de apps conhecidas"
-		}
-		p.Leftovers = candidatesFor(a)
-		return p, nil
 	}
 	return nil, fmt.Errorf("app com bundle ID %q não encontrado em %s", bundleID, strings.Join(AppsRoots, ", "))
+}
+
+// planForApp monta o plano a partir de um App já listado (sem re-escanear).
+func planForApp(a App, withData bool) *Plan {
+	p := &Plan{App: a, BundleBytes: a.Size, WithData: withData}
+	if a.Running {
+		p.Refusal = "app está em execução — feche-o antes de desinstalar"
+	}
+	if !strings.HasSuffix(a.Path, ".app") || !underAppsRoot(a.Path) {
+		p.Refusal = "bundle fora das raízes de apps conhecidas"
+	}
+	p.Leftovers = candidatesFor(a)
+	return p
 }
 
 func underAppsRoot(path string) bool {
@@ -269,4 +329,17 @@ func expand(p string) string {
 		return filepath.Join(home, strings.TrimPrefix(p, "~"))
 	}
 	return p
+}
+
+// maxParallel limita os workers de medição: CPUs disponíveis, teto 12
+// (walk é I/O de metadados; mais que isso não ajuda e pesa o sistema).
+func maxParallel() int {
+	n := runtime.NumCPU()
+	if n > 12 {
+		return 12
+	}
+	if n < 2 {
+		return 2
+	}
+	return n
 }

@@ -27,16 +27,26 @@ type PlanMulti struct {
 // PlanMultiOf monta o batch para os bundle IDs dados. IDs desconhecidos
 // geram um Plan com Refusal (o batch não morre por um item ruim).
 func PlanMultiOf(bundleIDs []string, withData bool) *PlanMulti {
+	return PlanMultiOfApps(ListApps(), bundleIDs, withData)
+}
+
+// PlanMultiOfApps é PlanMultiOf reusando uma listagem já feita (o picker
+// já escaneou; re-escanear era a causa de segundos de tela congelada
+// entre o enter e o prompt de confirmação).
+func PlanMultiOfApps(apps []App, bundleIDs []string, withData bool) *PlanMulti {
 	installed := map[string]int{}
-	for _, a := range ListApps() {
+	byID := map[string]App{}
+	for _, a := range apps {
 		installed[a.BundleID]++
+		byID[a.BundleID] = a
 	}
 	pm := &PlanMulti{SharedData: map[string]bool{}}
 	for _, id := range bundleIDs {
-		p, err := PlanUninstall(id, withData)
-		if err != nil {
+		a, ok := byID[id]
+		if !ok {
 			continue // desconhecido: o picker só oferece instalados
 		}
+		p := planForApp(a, withData)
 		if withData && installed[id] > 1 {
 			// Outra cópia continua usando prefs/Application Support/etc:
 			// dado compartilhado fica (sibling guard).

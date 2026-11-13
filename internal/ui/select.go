@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
+	"unsafe"
 )
 
 // SelectItem é uma linha do picker interativo.
@@ -73,13 +75,15 @@ func Select(w *os.File, title string, items []SelectItem) (*SelectResults, error
 	state := &selectState{title: title, items: items, checked: make([]bool, len(items))}
 	buf := make([]byte, 16)
 	for {
-		renderSelect(w, state)
+		rows, _ := termSize(tty)
+		renderSelect(w, state, rows)
 		n, rerr := tty.Read(buf)
 		if rerr != nil || n == 0 {
 			return &SelectResults{Aborted: true}, nil
 		}
 		if handleSelectKey(state, buf[:n]) {
-			renderSelect(w, state)
+			rows, _ := termSize(tty)
+			renderSelect(w, state, rows)
 			return selectResultsOf(state, false), nil
 		}
 	}
@@ -204,20 +208,62 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
-func renderSelect(w *os.File, s *selectState) {
+// winsize/termSize via ioctl TIOCGWINSZ (stdlib syscall + unsafe).
+type winsize struct {
+	Row, Col, Xpixel, Ypixel uint16
+}
+
+func termSize(f *os.File) (rows, cols int) {
+	var ws winsize
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(),
+		uintptr(syscall.TIOCGWINSZ), uintptr(unsafe.Pointer(&ws)))
+	if errno != 0 || ws.Row == 0 {
+		return 24, 80
+	}
+	return int(ws.Row), int(ws.Col)
+}
+
+// renderSelect repinta o picker. Em raw mode \n NÃO volta à coluna 0:
+// toda quebra de linha é \r\n explícito, ou a tela vira escada.
+// A lista tem viewport (janela com scroll) para caber na altura do
+// terminal — sem isso, listas longas estouram a tela e sujam o redraw.
+func renderSelect(w *os.File, s *selectState, rows int) {
 	var b strings.Builder
-	b.WriteString("\033[H\033[2J") // limpa
-	fmt.Fprintf(&b, "\033[1m%s\033[0m %s\n", s.title,
-		Dim+"(espaço marca · a todas · / busca · enter confirma · q sai)"+Reset)
+	b.WriteString("\033[H\033[J") // cursor ao topo, limpa o resto
 
 	vis := s.visible()
 	nChecked := 0
-	for vi, i := range vis {
+	for _, c := range s.checked {
+		if c {
+			nChecked++
+		}
+	}
+
+	// viewport: cabeçalho (1) + rodapé (2~3) reservam linhas
+	listHeight := rows - 4
+	if listHeight < 3 {
+		listHeight = 3
+	}
+	start := 0
+	if len(vis) > listHeight {
+		start = clamp(s.cursor-listHeight/2, 0, len(vis)-listHeight)
+	}
+	end := start + listHeight
+	if end > len(vis) {
+		end = len(vis)
+	}
+
+	fmt.Fprintf(&b, "\r\n\033[1m%s\033[0m %s\r\n", s.title,
+		Dim+"(espaço marca · a todas · / busca · enter confirma · q sai)"+Reset)
+	if len(vis) == 0 {
+		fmt.Fprintf(&b, " %ssem resultados para %q%s\r\n", Dim, s.query, Reset)
+	}
+	for vi := start; vi < end; vi++ {
+		i := vis[vi]
 		it := s.items[i]
 		mark := "○"
 		if s.checked[i] {
 			mark = "●"
-			nChecked++
 		}
 		cursorMark := "  "
 		if vi == s.cursor {
@@ -229,12 +275,15 @@ func renderSelect(w *os.File, s *selectState) {
 			disabledSuffix = Dim + "  (" + it.Hint + ")" + Reset
 			color = Dim
 		}
-		fmt.Fprintf(&b, "%s%s%s %s %-36s %12s  %s%s\n",
+		fmt.Fprintf(&b, "%s%s%s %s %-36s %12s  %s%s\r\n",
 			cursorMark, color, mark, Reset, it.Label, it.Right, it.Detail, disabledSuffix)
 	}
-	fmt.Fprintf(&b, "\n %d/%d selecionados%s\n", nChecked, len(s.items), Dim+"· enter para revisar"+Reset)
+	if len(vis) > listHeight {
+		fmt.Fprintf(&b, " %s… %d–%d de %d (j/k rola)%s\r\n", Dim, start+1, end, len(vis), Reset)
+	}
+	fmt.Fprintf(&b, "\r\n %d/%d selecionados%s\r\n", nChecked, len(s.items), Dim+"· enter para revisar"+Reset)
 	if s.search {
-		fmt.Fprintf(&b, " busca: %s█\n", s.query)
+		fmt.Fprintf(&b, " busca: %s█\r\n", s.query)
 	}
 	fmt.Fprint(w, b.String())
 }

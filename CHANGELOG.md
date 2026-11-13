@@ -1,0 +1,99 @@
+# Changelog
+
+Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
+Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
+
+## [Unreleased]
+
+### Changed
+- Projeto renomeado de clean-my-mac para **tatu** (ADR-012): binário
+  `cmm` → `tatu`, módulo `github.com/cadu/tatu`, config em
+  `~/.config/tatu/` (whitelist, purge_roots), oplog em
+  `~/Library/Logs/tatu/operations.log`, chave do app `TatuBinaryPath`.
+  Sem migração dos caminhos antigos: não havia usuários.
+
+### Added
+- UX de terminal: spinner animado com running totals durante
+  a medição ("Medindo Yarn cache… 12.3GB · 45k files"), saída agrupada em
+  seções (➤ Developer tools / Browsers / User essentials / Logs) com
+  ✓/◎/✗ e idles. TTY-aware: pipe/JSON continua limpo; spinner em stderr.
+- Regras de idade: `tatu clean --older-than 30d` limpa só o que está idle
+  há mais de 30 dias (idade = atividade mais recente dentro do subtree).
+  Preview e deleção compartilham o predicado; idade re-checada no limite
+  da deleção.
+- `tatu purge`: encontra artifacts rebuildáveis (node_modules, target,
+  dist, .next…) com `--older-than` (default 7d). Proteções: `.git`
+  aninhado, chaves de deploy, idade não verificável = nunca elegível.
+  Deleção via `core.PurgeRemove` (funil + oplog). Raízes configuráveis em
+  `~/.config/tatu/purge_roots`; `tatu purge --roots` mostra a config.
+- `scan.Entry.ModTime`: atividade mais recente vista no subtree.
+- `tatu status --watch [--interval 2s]`: stream NDJSON contínuo (uma linha
+  JSON por snapshot) para o app de menu bar. Hostname cacheado (collector
+  quente), intervalo clampado em 250ms mínimo, Ctrl-C encerra limpo.
+  Um collector que falha vira `collect_errors` no snapshot — o stream continua.
+- `tatu uninstall`: desinstalação com leftover detection por evidência exata.
+  - `--list` enumera apps instalados (bundle ID, tamanho, running).
+  - `--bundle <id> [--dry-run] [--with-data] [--yes]`: bundle vai para a
+    Lixeira; dados pessoais (prefs, Application Support) mantidos por padrão.
+  - Matching exato por bundle ID ou nome exato do app — nunca vendor-prefix
+    ou wildcard; vizinhos com prefixo comum (`.beta`, `.helper`) NÃO casam.
+  - App em execução é recusado (pgrep -x, match literal); app sem
+    Info.plist não é desinstalável; Group Containers fora do escopo.
+  - Info.plist lido via `plutil -convert xml1` + decoder XML sequencial
+    (nunca parsear `plutil -p`, que não é API estável entre versões do macOS).
+- Targets por app priorizados por uso real (ADR-009): Yarn, pnpm store,
+  Playwright browsers, Chrome cache, Arc cache, Xcode DerivedData.
+- Semântica de reivindicação entre targets: um target específico "possui"
+  seu subtree; o target amplo (`~/Library/Caches`) não mede nem limpa o que
+  tem dono — elimina dupla contagem no total e deleção dupla na execução.
+- Novas raízes na allowlist: `~/Library/pnpm`, `~/Library/Developer/Xcode`.
+- Testes: todos os default targets passam no pathguard (invariante por
+  target novo); reivindicação sem dupla contagem; broad target preserva
+  subtree alheio na execução.
+- Recusa por design documentada: `~/.ollama/models` (modelos são dado do
+  usuário, não cache rebuildável) — fora da allowlist de propósito.
+- Whitelist do usuário (`~/.config/tatu/whitelist`, um caminho por linha,
+  `#` comentário): targets que conflitem são mantidos e logados como
+  `kept/whitelist`. Fail-closed dentro da lib: arquivo ilegível ou com
+  linha inválida faz `Plan` falhar — limpeza aborta, nunca segue sem ela.
+  Comando `tatu whitelist` mostra o estado e como editar.
+- Testes da whitelist: proteção de target exato, entrada aninhada protege
+  o target inteiro, raiz protege nested, ilegível/inválida falham closed,
+  ausente = vazia, comentários ignorados.
+- Testes de integração do funil de deleção (`internal/clean/clean_test.go`)
+  com `$HOME` hermético: dry-run não deleta e registra preview; limpeza real
+  remove conteúdo preservando o diretório; target Trash vai para a Lixeira;
+  alvo fora da allowlist é recusado e NADA executa; target inexistente é
+  no-op medindo zero.
+
+### Fixed
+- `core.homeDir` agora respeita `$HOME` (antes `user.Current`, que ignora
+  override de ambiente — impedia testes herméticos).
+- `core.MoveToTrash` não expandia `~` (falharia em produção com paths literais).
+- Resolução de symlinks cobre caminhos inexistentes ( ancestral existente
+  mais próximo): sem isso, targets ainda não criados sob `/var` ficavam fora
+  do prefixo `/private/var` no macOS e eram recusados indevidamente.
+
+### Planejado
+- Whitelist de usuário (`~/.config/tatu/whitelist`)
+- Targets por app (Safari, Chrome, Xcode DerivedData, simctl)
+- `status --watch` (NDJSON) para o menu bar
+- `uninstall` com leftover detection via bundle ID
+
+## [0.1.0] - 2026-11-13
+
+### Added
+- Lib `internal/core`: pathguard fail-closed (allowlist de raízes),
+  roteamento para Lixeira e operations.log JSONL.
+- Scanner concorrente com deadline e `scan_status` complete/partial/unavailable.
+- Módulo `clean` com targets seguros nível-usuário e plano revisável.
+- `status` read-only (disco via Statfs, memória via vm_stat).
+- CLI `cmm`: `clean`, `scan`, `status`, `history`, `version` — todos com
+  saída `--json` estável para consumo pelo app.
+- Portão de confirmação: limpeza real exige `--yes` ou digitar SIM.
+- App de menu bar (SwiftUI MenuBarExtra) consumindo o CLI via JSON.
+- Testes: pathguard (allow/block/escape) e parser de vm_stat.
+- Contrato de segurança (docs/SAFETY.md) e ADRs (docs/DECISIONS.md).
+
+[Unreleased]: https://github.com/cadu/tatu/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cadu/tatu/releases/tag/v0.1.0

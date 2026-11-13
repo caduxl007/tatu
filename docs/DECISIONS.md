@@ -1,0 +1,174 @@
+# Decisões de Arquitetura (ADR)
+
+Registro datado de cada decisão significativa. Nova decisão = novo número,
+nunca edite uma antiga (só acrescente "Suplantada por ADR-N").
+
+## ADR-001 — Go para lib e CLI (2026-11-13)
+
+**Contexto:** escolha de stack para lib + CLI + menu bar app.
+**Decisão:** lib e CLI em Go (stdlib-only até onde possível); app de menu bar
+em SwiftUI consumindo o CLI via JSON.
+**Por quê:** binário único sem dependências, cross-compilation trivial para
+futuro Windows/Linux, JSON estável como único contrato com a UI (lib + CLI open source,
+app nativo por cima).
+**Alternativas rejeitadas:** Rust (mais rápido, mas FFI/Swift custa mais que
+JSON pipe); Swift puro (acopla lib ao ecossistema Apple).
+
+## ADR-002 — Allowlist de raízes, nunca blocklist (2026-11-13)
+
+**Decisão:** `core.ValidateCleanPath` aceita somente caminhos dentro de
+`AllowedCleanRoots` sob `$HOME`. Tudo mais é recusado.
+**Por quê:** blocklists sempre atrasam uma ameaça; allowlists erram para o
+lado de não fazer nada. Erro seguro > espaço liberado.
+
+## ADR-003 — Confirmação explícita para limpeza real (2026-11-13)
+
+**Decisão:** `cmm clean` real exige `--yes` (não-interativo) ou digitar SIM
+(interativo). Dry-run é sempre livre.
+**Por quê:** o pior bug possível neste domínio é deletar o que o usuário não
+viu. No CLI, o equivalente ao modal de revisão é o
+portão de confirmação. O app de menu bar só envia `--yes` após clique
+explícito em botão de ação pós-preview.
+
+## ADR-004 — Operations.log JSONL como fonte de verdade (2026-11-13)
+
+**Decisão:** toda ação registra `{time, mode, action, path, bytes, reason}`
+em `~/Library/Logs/clean-my-mac/operations.log`, inclusive recusas e dry-runs.
+**Por quê:** auditoria pós-incidente precisa reconstruir o que aconteceu;
+log falho avisa em vez de falhar silencioso.
+
+## ADR-005 — Scan com deadline e status explícito (2026-11-13)
+
+**Decisão:** scans têm budget total (`--budget`, default 30s) e reportam
+`scan_status: complete|partial|unavailable`. Resultado parcial não alimenta
+deleção automática.
+**Por quê:** scan travado em mount de rede/cloud é o caso clássico de UI
+congelada; e tamanho parcial lido como completo leva a estimativas falsas.
+
+## ADR-006 — Sem dependências externas enquanto possível (2026-11-13)
+
+**Decisão:** lib usa só stdlib (`syscall.Statfs`, `vm_stat` via exec).
+**Por quê:** supply-chain: menos deps = menos vetores. Quando uma dep se
+tornar necessária (ex.: gopsutil), entra por ADR própria com pin de versão.
+
+## ADR-007 — Resolução de caminhos: ancestral existente mais próximo (2026-11-13)
+
+**Decisão:** `resolve()` no pathguard resolve symlinks do ancestral existente
+mais próximo quando o caminho final não existe, e reapensa o restante.
+**Por quê:** no macOS `/var` é symlink para `/private/var`; um target legítimo
+ainda não criado sob o `$HOME` real (que vive em `/var/folders/...` em testes)
+ficava com prefixo não resolvido e era recusado por comparação de strings.
+**Consequência:** comparação de caminhos sempre ocorre em espaço resolvido,
+existente ou não. Achado pelos próprios testes do funil (fase 1) — exemplo
+de por que a cobertura da camada de deleção vem antes de qualquer feature.
+
+## ADR-008 — Whitelist do usuário: fail-closed e sobreposição total (2026-11-13)
+
+**Decisão:** whitelist em `~/.config/cmm/whitelist`. (a) O carregamento
+acontece DENTRO de `clean.Plan` — CLI, app ou qualquer consumidor que tente
+limpar passa pela mesma trava; (b) arquivo existente mas ilegível ou com
+linha inválida = erro e aborto da limpeza (fail-closed: nunca se roda
+"sem a whitelist"); (c)
+qualquer sobreposição entre entrada e target (target sob entrada, entrada
+sob target) protege o target inteiro.
+**Por quê:** (a) segurança que mora só no CLI é bypassável; (b) seguir sem
+a whitelist transforma "proteção corrompida" em "proteção inexistente";
+(c) não existe limpeza parcial de diretório na v1 — entre apagar um
+subdiretório protegido por engano e manter o target inteiro, o custo
+assimétrico manda manter.
+**Trade-off aceito:** usuário que quer limpar `~/Library/Caches/BigApp`
+exceto `keep/` não consegue na v1. Fica registrado como pendência
+(limpeza com exclusões), a ser feita só com testes de deleção seletiva.
+
+## ADR-009 — Targets por app, reivindicação de subtree e o caso Ollama (2026-11-13)
+
+**Contexto:** fase 3 (targets por app). Mapeamento real da máquina-alvo:
+Yarn 14G, Ollama 4.4G, pnpm store 4.1G, Playwright 2.1G, Arc 1.5G, Chrome 636M.
+
+**Decisões:**
+1. **Reivindicação de subtree.** Target específico possui seu caminho;
+   o target amplo (`~/Library/Caches`) mede e limpa EXCLUINDO subtrees com
+   dono. Sem isso: total inflado por dupla contagem e o amplo deletaria o
+   que o específico acabou de limpar (ordem indefinida).
+2. **Novas raízes allowlist**: `~/Library/pnpm` e `~/Library/Developer/Xcode`.
+   Estreitar por target (ex.: só DerivedData) foi considerado; rejeitado
+   porque a allowlist valida *superfície*, os *targets* definem o que roda.
+   Archives do Xcode sob a mesma raiz nunca viram target.
+3. **Ollama models recusado por design.** Modelos em `~/.ollama/models`
+   são downloads intencionais do usuário (dado autoral), não cache
+   rebuildável. Nem target, nem raiz allowlist. Filtro aplicado:
+   "dado rebuildável, descartável ou com evidência exata?" — não.
+4. **Priorização empírica.** Targets novos entram pelo tamanho medido em
+   máquinas reais, não pelo palpite do mantenedor.
+
+## ADR-010 — Uninstall: evidência exata, tudo reversível, dados por opt-in (2026-11-13)
+
+**Decisões:**
+1. **Matching exato.** Leftovers casam por igualdade de bundle ID (ex.:
+   `Caches/io.cadu.faketool`, `Preferences/<id>.plist`) ou igualdade do nome
+   do app (Application Support, Logs). Vizinhos com prefixo comum
+   (`<id>.beta`, `<id>.helper`) NÃO casam. Regra anti-erro do domínio:
+   vendor-prefix/glob em leftover já deletou dados de apps irmãos.
+2. **Tudo para a Lixeira.** Uninstall não tem modo permanente v1 —
+   reversibilidade máxima para a ação de maior risco.
+3. **Dados pessoais por opt-in.** Prefs/Application Support ficam por padrão;
+   `--with-data` remove (para a Lixeira). Preview + opt-in explícito.
+4. **App rodando = recusa.** `pgrep -x --` (match literal exato): o bundle
+   controla `CFBundleExecutable`, e ERE não-escapado casa qualquer coisa.
+5. **Group Containers fora do escopo v1.** São compartilhados entre apps
+   do mesmo TeamID; sem verificação de titularidade, não tocar.
+6. **Info.plist via `plutil -convert xml1` + decoder XML sequencial.**
+   A saída de `plutil -p` não é API estável (booleans mudam entre versões
+   do macOS, aninhamento invisível).
+
+## ADR-011 — Regras de idade, purge de artifacts e UX animada (2026-11-13)
+
+**Contexto:** usuário quer configurar janelas de idade ("node_modules parado
+há X dias") e feedback de terminal rico (ver onde varre, o que vai).
+
+**Decisões:**
+1. **Idade = atividade mais recente dentro do subtree** (`scan.Entry.ModTime`),
+   não mtime do diretório (git/builds tocam mtimes). Testes travam isso.
+2. **Predicado compartilhado.** Preview e deleção usam `childEligible`;
+   no limite da deleção a idade é RE-checada (o que ativou entre preview e
+   execução fica). Regra: probe e ação com o mesmo padrão.
+3. **Purge é superfície separada do clean.** Artifacts de projeto vivem fora
+   de AllowedCleanRoots (são locais de trabalho do usuário); a proteção
+   vem de: idade default 7d, `.git` aninhado, chaves de deploy
+   (id_rsa/id_ed25519/*.pem/*.key), idade não verificável = não elegível,
+   `--yes` explícito. A deleção física mora em `core.PurgeRemove` —
+   funil central com oplog, honrando a regra 1 do funil.
+4. **`build`/`dist` só entram por causa dessas proteções** — podem conter
+   arquivo autoral; sem verificação de proteção, não seriam targets.
+5. **Raízes configuráveis**: `~/.config/cmm/purge_roots` substitui defaults
+   (~/Projects, ~/GitHub, ~/dev, ~/src, ~/code, ~/www); ilegível = aborto.
+6. **UX animada é camada, não domínio.** `internal/ui` (spinner TTY-aware,
+   seções ➤, cores) só emite em TTY; pipe/JSON continua limpo e estável.
+   Spinner escreve em stderr para stdout permanecer pipe-ável.
+
+## ADR-012 — Renomear o projeto para tatu (2026-11-13)
+
+**Contexto:** "clean-my-mac" é descritivo, mas genérico e próximo da marca
+CleanMyMac. O tatu é o bicho brasileiro que cava — nome curto,
+memorável e livre no Homebrew. `tatu` estava livre no Homebrew e sem CLI
+homônimo relevante no GitHub.
+
+**Decisão:** o projeto, o binário e o módulo passam a se chamar `tatu`
+(`github.com/cadu/tatu`, `cmd/tatu`). Caminhos em disco:
+`~/.config/tatu/whitelist`, `~/.config/tatu/purge_roots` e
+`~/Library/Logs/tatu/operations.log`. Este ADR substitui os nomes `cmm`,
+`~/.config/cmm/…` e `~/Library/Logs/clean-my-mac/…` citados nos ADRs
+003, 004, 008 e 011; as decisões desses ADRs continuam valendo.
+
+**Trade-off:** não há fallback nem recusa para os caminhos antigos porque
+ainda não existiam usuários. Se houvesse, trocar o caminho da whitelist sem
+aviso faria a proteção sumir em silêncio (regra 11) — qualquer rename
+futuro de caminho de config exige recusa fail-closed quando o caminho
+antigo existir.
+
+## Pendentes (decidir antes de publicar/evoluir)
+
+- Licença final da lib (MIT vs Apache-2.0) — ver CHANGELOG v0.1.0.
+- Limpeza com exclusões (whitelist dentro do target) — só com testes de
+  deleção seletiva (ver ADR-008).
+- Helper privilegiado (SMAppService) para caches de sistema.

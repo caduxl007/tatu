@@ -23,34 +23,63 @@ type SelectResults struct {
 }
 
 // Select abre o picker interativo multi-seleção.
+// openTTY abre o terminal de controle (/dev/tty). Funciona mesmo com
+// stdin/stdout redirecionados — o stty e a leitura de teclas usam este
+// arquivo, não os pipes herdados.
+func openTTY() (*os.File, error) {
+	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
+	}
+	if !IsTTY(f) {
+		f.Close()
+		return nil, fmt.Errorf("/dev/tty não é um terminal")
+	}
+	return f, nil
+}
+
 // Teclas: ↑/↓ ou j/k navega, espaço marca, a marca todas as visíveis,
-// / digita busca, enter confirma, q/esc aborta.
-// Requer TTY; sem TTY retorna erro — batch programático usa flags/JSON.
+// / digita busca, enter confirma, q/esc/Ctrl-C aborta.
+// Requer terminal de controle; sem ele retorna erro — batch programático
+// usa flags/JSON.
 func Select(w *os.File, title string, items []SelectItem) (*SelectResults, error) {
-	if !IsTTY(w) || !IsTTY(os.Stdin) {
+	if !IsTTY(w) {
 		return nil, fmt.Errorf("seleção interativa requer terminal; use --list/--bundle (ou --json) em pipes")
 	}
 	if len(items) == 0 {
 		return &SelectResults{Aborted: true}, nil
 	}
 
-	// Raw mode via stty (mesma política de exec de ferramentas do sistema
-	// usada para plutil/pgrep). Restaurado sempre no fim.
-	if err := exec.Command("stty", "raw", "-echo").Run(); err != nil {
-		return nil, fmt.Errorf("stty raw: %w", err)
+	// Terminal de controle: preferimos /dev/tty; se indisponível, o stdin
+	// precisa ser TTY (caso clássico). Sem um dos dois, não há como ler.
+	tty, err := openTTY()
+	if err != nil {
+		if !IsTTY(os.Stdin) {
+			return nil, fmt.Errorf("seleção interativa requer terminal; use --list/--bundle (ou --json) em pipes")
+		}
+		tty = os.Stdin
+	} else {
+		defer tty.Close()
 	}
-	defer exec.Command("stty", "sane").Run()
+
+	// Raw mode no terminal de controle (não nos pipes herdados).
+	stty := exec.Command("stty", "raw", "-echo")
+	stty.Stdin = tty
+	if out, serr := stty.CombinedOutput(); serr != nil {
+		return nil, fmt.Errorf("stty raw: %v: %s", serr, strings.TrimSpace(string(out)))
+	}
+	defer func() { exec.Command("stty", "sane").Run() }()
 
 	state := &selectState{title: title, items: items, checked: make([]bool, len(items))}
 	buf := make([]byte, 16)
 	for {
 		renderSelect(w, state)
-		n, err := os.Stdin.Read(buf)
-		if err != nil || n == 0 {
+		n, rerr := tty.Read(buf)
+		if rerr != nil || n == 0 {
 			return &SelectResults{Aborted: true}, nil
 		}
 		if handleSelectKey(state, buf[:n]) {
-			renderSelect(w, state) // repinta antes de sair p/ limpar resto
+			renderSelect(w, state)
 			return selectResultsOf(state, false), nil
 		}
 	}
@@ -142,7 +171,7 @@ func handleSelectKey(s *selectState, key []byte) bool {
 		case '/':
 			s.search = true
 			s.query = ""
-		case 'q', 27:
+		case 'q', 27, 3, 4: // q, esc, Ctrl-C, Ctrl-D
 			return true
 		case 9: // tab alterna
 			if len(vis) > 0 {

@@ -1,0 +1,93 @@
+package clean
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Whitelist é a lista de caminhos protegidos pelo usuário
+// (~/.config/tatu/whitelist, um caminho por linha, # inicia comentário).
+//
+// Contrato fail-closed: arquivo ausente = lista vazia;
+// arquivo existente mas ilegível = ERRO, e a limpeza para. Nunca segue
+// sem a whitelist.
+type Whitelist []string
+
+// WhitelistPath retorna o caminho do arquivo de whitelist.
+func WhitelistPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".config/tatu/whitelist"
+	}
+	return filepath.Join(home, ".config", "tatu", "whitelist")
+}
+
+// LoadWhitelist carrega a whitelist do disco.
+// - arquivo não existe: retorna lista vazia, sem erro
+// - arquivo existe mas ilegível ou com linha inválida: erro (fail-closed)
+func LoadWhitelist() (Whitelist, error) {
+	data, err := os.ReadFile(WhitelistPath())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("whitelist existe mas não pôde ser lida (%v): limpeza abortada por fail-closed", err)
+	}
+	var wl Whitelist
+	for i, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.Contains(line, "\t") {
+			return nil, fmt.Errorf("whitelist linha %d: tab não é separador — um caminho por linha (%q)", i+1, line)
+		}
+		if !filepath.IsAbs(line) && !strings.HasPrefix(line, "~") {
+			return nil, fmt.Errorf("whitelist linha %d: use caminho absoluto ou com ~ (%q)", i+1, line)
+		}
+		wl = append(wl, line)
+	}
+	return wl, nil
+}
+
+// Matches informa se path conflita com qualquer entrada da whitelist.
+// Conflito = sobreposição em espaço resolvido (symlinks resolvidos):
+// o target está sob a entrada, ou a entrada está sob o target.
+// Em caso de dúvida, protege — nunca o contrário.
+func (wl Whitelist) Matches(path string) bool {
+	if len(wl) == 0 {
+		return false
+	}
+	abs := resolvePath(path)
+	for _, entry := range wl {
+		e := resolvePath(entry)
+		if abs == e ||
+			strings.HasPrefix(abs, e+string(filepath.Separator)) ||
+			strings.HasPrefix(e, abs+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func resolvePath(p string) string {
+	if strings.HasPrefix(p, "~") {
+		home, _ := os.UserHomeDir()
+		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r
+	}
+	// ancestral existente mais próximo
+	dir, base := filepath.Split(abs)
+	if r, err := filepath.EvalSymlinks(filepath.Clean(dir)); err == nil {
+		return filepath.Join(r, base)
+	}
+	return abs
+}

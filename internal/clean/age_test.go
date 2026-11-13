@@ -1,0 +1,76 @@
+package clean
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/cadu/tatu/internal/core"
+)
+
+// setOld define mtime de um arquivo/diretório para `age` no passado.
+func setOld(t *testing.T, path string, age time.Duration) {
+	t.Helper()
+	past := time.Now().Add(-age)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Com --older-than, filhos ativos demais ficam; velhos entram no plano
+// E na execução. Preview e ação concordam (mesmo predicado).
+func TestOlderThanFiltersPlanAndExecute(t *testing.T) {
+	home := newHome(t)
+	cache := seedCache(t, home, "Library/Caches/App", 0)
+
+	oldFile := filepath.Join(cache, "old")
+	if err := os.WriteFile(oldFile, make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	freshFile := filepath.Join(cache, "fresh")
+	if err := os.WriteFile(freshFile, make([]byte, 2048), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldDir := filepath.Join(cache, "OldDir")
+	os.MkdirAll(oldDir, 0o755)
+	os.WriteFile(filepath.Join(oldDir, "x"), make([]byte, 100), 0o644)
+	setOld(t, oldFile, 40*24*time.Hour)
+	setOld(t, oldDir, 40*24*time.Hour)
+	setOld(t, filepath.Join(oldDir, "x"), 40*24*time.Hour) // idade = atividade mais recente DENTRO
+	// fresh fica com mtime de agora
+
+	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
+	plan, err := PlanWithOpts(targets, Options{OlderThan: 30 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 4096 (arquivo velho) + 100 (dir velho); fresh (2048) fica de fora
+	if plan[0].Size != 4096+100 {
+		t.Fatalf("planned size = %d, want 4196 (só o idle)", plan[0].Size)
+	}
+
+	log, _ := core.NewOpLog()
+	total, freed := ExecuteWithOpts(plan, false, log, Options{OlderThan: 30 * 24 * time.Hour})
+	if total != 4196 || freed["app"] != 4196 {
+		t.Fatalf("total=%d, want 4196", total)
+	}
+	mustNotExist(t, oldFile)
+	mustNotExist(t, oldDir)
+	mustExist(t, freshFile) // ativo: preservado
+}
+
+// Sem OlderThan (default), comportamento igual a antes: tudo entra.
+func TestNoOlderThanCleansEverything(t *testing.T) {
+	home := newHome(t)
+	cache := seedCache(t, home, "Library/Caches/App", 1024)
+	setOld(t, filepath.Join(cache, "payload.bin"), time.Hour) // recente
+	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
+	plan, err := PlanWithOpts(targets, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan[0].Size != 1024 {
+		t.Fatalf("size = %d, want 1024", plan[0].Size)
+	}
+}

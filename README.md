@@ -1,7 +1,53 @@
 # tatu
 
-Lib Go + CLI (`tatu`) + app de menu bar para limpeza segura do macOS.
-Implementação 100% própria, sem código de terceiros.
+Lib Go de limpeza segura do macOS + CLI (`tatu`) + app de menu bar.
+Implementação 100% própria, sem código de terceiros, **zero dependências**
+(stdlib pura — ADR-006).
+
+## Usando como lib
+
+```sh
+go get github.com/cadu/tatu
+```
+
+```go
+import (
+    "context"
+
+    "github.com/cadu/tatu/clean"
+    "github.com/cadu/tatu/core"
+)
+
+// Preview SEMPRE primeiro — é o contrato da lib
+plan, err := clean.Plan(clean.DefaultTargets())
+if err != nil {
+    return err // whitelist ilegível = fail-closed
+}
+for _, it := range plan {
+    // it.Size, it.Whitelisted, it.Error, it.ModTime
+}
+
+log, _ := core.NewOpLog() // ~/Library/Logs/tatu/operations.log
+total, freed := clean.Execute(plan, true /*dry-run*/, log)
+```
+
+Embutindo sem depender de `$HOME` (app, serviço, testes):
+
+```go
+opts := clean.Options{
+    HomeDir:       "/Users/foo",
+    WhitelistPath: "/etc/myapp/whitelist",
+    OlderThan:     30 * 24 * time.Hour, // só idle há 30d+
+}
+plan, _ := clean.PlanWithOpts(ctx, clean.DefaultTargets(), opts)
+```
+
+Superfícies: `clean` (caches), `purge` (artifacts de projeto),
+`uninstall` (apps + leftovers com evidência exata), `status` (métricas
+read-only + NDJSON watch), `scan` (medição com deadline), `core` (funil
+de deleção — pathguard, Lixeira, oplog). As invariantes de segurança
+vivem dentro da lib: **nenhum consumidor burla o pathguard ou a
+whitelist fail-closed** (ADR-014).
 
 ## Estrutura
 

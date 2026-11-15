@@ -6,6 +6,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Lib pública: pacotes `internal/*` movidos para layout importável
+  (`github.com/cadu/tatu/{core,clean,scan,status,uninstall,purge,ui}`),
+  com API de embutidor — `context.Context` em operações longas (parcial
+  honesto ao cancelar), injeção sem ambiente (`Options.HomeDir`,
+  `Options.WhitelistPath`, `purge.DiscoverRoots`,
+  `uninstall.ListAppsInRoots`, `core.NewOpLogAt`) e erros sentinelas
+  (`clean.ErrWhitelistUnreadable`, `purge.ErrRootsUnreadable`,
+  `uninstall.ErrAppNotFound`). Invariantes de segurança permanecem
+  dentro da lib (ADR-014). doc.go por pacote + examples executáveis.
 - `tatu uninstall` interativo: picker multi-seleção com busca (setas/j/k,
   espaço marca, `a` todas, `/` busca, enter revisa) e execução em batch.
   Sem TTY recusa com causa e próxima ação.

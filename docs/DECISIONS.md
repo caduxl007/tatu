@@ -192,6 +192,31 @@ leftovers de apps já desinstalados.
    existiam na primeira versão e caíram de 85 para 43 candidatos.
 4. Remoção de órfão é SEMPRE via Lixeira, com `--yes`/SIM e oplog.
 
+## ADR-014 — Layout de lib pública: pacotes importáveis com invariantes internas (2026-11-13)
+
+**Contexto:** o projeto nasceu CLI-first com tudo em `internal/`. O objetivo
+de longo prazo é ser lib embutível (app de menu bar, ferramentas de
+terceiros).
+
+**Decisões:**
+1. **Pacotes top-level importáveis** (`github.com/cadu/tatu/{core,clean,
+   scan,status,uninstall,purge,ui}`); o CLI é só mais um consumidor.
+2. **API de lib de verdade:** `context.Context` em toda operação longa
+   (parcial honesto ao cancelar); injeção sem ambiente — `Options.HomeDir`/
+   `WhitelistPath` (clean), `DiscoverRoots` (purge), `ListAppsInRoots`
+   (uninstall), `core.NewOpLogAt`; sentinelas para tratamento
+   (`ErrWhitelistUnreadable`, `ErrRootsUnreadable`, `ErrAppNotFound`,
+   `ErrProtectedPath`) com `%w`.
+3. **As invariantes NÃO migram para o consumidor.** Whitelist fail-closed
+   continua dentro de `clean.Plan`; funil de deleção continua em `core`.
+   Embutidor ganha poder sem ganhar bypass — é o diferencial da lib e
+   quebrar isso é breaking change de contrato, não refactor.
+4. **Docs como API:** `doc.go` por pacote + examples executáveis
+   (`example_test.go`) — o godoc é a fronteira pública; o que não está
+   documentado lá não é contrato.
+5. v0.x = API instável; primeiro corte estável v1.0.0 com SemVer estrito
+   por tags de módulo.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Licença final da lib (MIT vs Apache-2.0) — ver CHANGELOG v0.1.0.

@@ -1,6 +1,7 @@
 package purge
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,7 +52,7 @@ func TestDiscoverAgeRule(t *testing.T) {
 	makeArtifact(t, proj, "node_modules", 4096, 30*24*time.Hour) // velho
 	makeArtifact(t, proj, "dist", 1024, time.Hour)               // recente
 
-	arts, err := Discover(7*24*time.Hour, nil)
+	arts, err := Discover(context.Background(), 7*24*time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestDiscoverProtections(t *testing.T) {
 	tgt := makeArtifact(t, proj2, "target", 2048, 30*24*time.Hour)
 	os.WriteFile(filepath.Join(tgt, "id_ed25519"), []byte("KEY"), 0o600)
 
-	arts, err := Discover(7*24*time.Hour, nil)
+	arts, err := Discover(context.Background(), 7*24*time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func TestExecuteOnlyEligible(t *testing.T) {
 	nm := makeArtifact(t, proj, "node_modules", 4096, 30*24*time.Hour)
 	tgt := makeArtifact(t, proj, "target", 2048, time.Hour) // ativo
 
-	arts, err := Discover(7*24*time.Hour, nil)
+	arts, err := Discover(context.Background(), 7*24*time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

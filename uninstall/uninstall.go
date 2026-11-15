@@ -5,7 +5,9 @@
 package uninstall
 
 import (
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,7 +22,11 @@ import (
 
 // AppsRoots são os únicos lugares onde bundles .app podem ser desinstalados.
 // Variável (não const) para os testes rodarem herméticos — produção usa o default.
+// Embutidores da lib podem injetar raízes via ListAppsInRoots.
 var AppsRoots = []string{"/Applications", "~/Applications"}
+
+// ErrAppNotFound é a sentinela de bundle ID ausente nas raízes de apps.
+var ErrAppNotFound = errors.New("app not found")
 
 // App é um bundle .app instalado.
 type App struct {
@@ -104,6 +110,12 @@ func readInfoPlist(appPath string) (bundleID, executable string, err error) {
 // segurança). Os bundles são medidos em PARALELO (bounded): 47 apps
 // serializados custavam ~10s; o walk é I/O de metadados, paraleliza bem.
 func ListApps() []App {
+	return ListAppsInRoots(context.Background(), AppsRoots)
+}
+
+// ListAppsInRoots é ListApps com contexto e raízes injetados (lib):
+// cancelável, e sem depender do package var.
+func ListAppsInRoots(ctx context.Context, roots []string) []App {
 	running := runningSet()
 
 	type slot struct {
@@ -115,7 +127,7 @@ func ListApps() []App {
 		rootIdx int
 		path    string
 	}
-	for ri, root := range AppsRoots {
+	for ri, root := range roots {
 		entries, err := os.ReadDir(expand(root))
 		if err != nil {
 			continue
@@ -140,6 +152,9 @@ func ListApps() []App {
 			path    string
 		}) {
 			defer wg.Done()
+			if ctx.Err() != nil {
+				return
+			}
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			bundleID, executable, err := readInfoPlist(c.path)
@@ -260,7 +275,7 @@ func PlanUninstall(bundleID string, withData bool) (*Plan, error) {
 			return planForApp(a, withData), nil
 		}
 	}
-	return nil, fmt.Errorf("app com bundle ID %q não encontrado em %s", bundleID, strings.Join(AppsRoots, ", "))
+	return nil, fmt.Errorf("%w: bundle ID %q não está em %s", ErrAppNotFound, bundleID, strings.Join(AppsRoots, ", "))
 }
 
 // planForApp monta o plano a partir de um App já listado (sem re-escanear).

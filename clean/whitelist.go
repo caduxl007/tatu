@@ -24,16 +24,22 @@ func WhitelistPath() string {
 	return filepath.Join(home, ".config", "tatu", "whitelist")
 }
 
-// LoadWhitelist carrega a whitelist do disco.
-// - arquivo não existe: retorna lista vazia, sem erro
-// - arquivo existe mas ilegível ou com linha inválida: erro (fail-closed)
+// LoadWhitelist carrega a whitelist do disco (caminho default do usuário).
+//   - arquivo não existe: retorna lista vazia, sem erro
+//   - arquivo existe mas ilegível ou com linha inválida: erro (fail-closed),
+//     sempre wrap da sentinela ErrWhitelistUnreadable
 func LoadWhitelist() (Whitelist, error) {
-	data, err := os.ReadFile(WhitelistPath())
+	return loadWhitelistAt(WhitelistPath())
+}
+
+// loadWhitelistAt é LoadWhitelist com caminho injetado (lib).
+func loadWhitelistAt(path string) (Whitelist, error) {
+	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("whitelist existe mas não pôde ser lida (%v): limpeza abortada por fail-closed", err)
+		return nil, fmt.Errorf("%w: %s existe mas não pôde ser lida (%v): limpeza abortada por fail-closed", ErrWhitelistUnreadable, path, err)
 	}
 	var wl Whitelist
 	for i, raw := range strings.Split(string(data), "\n") {
@@ -42,10 +48,10 @@ func LoadWhitelist() (Whitelist, error) {
 			continue
 		}
 		if strings.Contains(line, "\t") {
-			return nil, fmt.Errorf("whitelist linha %d: tab não é separador — um caminho por linha (%q)", i+1, line)
+			return nil, fmt.Errorf("%w: linha %d: tab não é separador — um caminho por linha (%q)", ErrWhitelistUnreadable, i+1, line)
 		}
 		if !filepath.IsAbs(line) && !strings.HasPrefix(line, "~") {
-			return nil, fmt.Errorf("whitelist linha %d: use caminho absoluto ou com ~ (%q)", i+1, line)
+			return nil, fmt.Errorf("%w: linha %d: use caminho absoluto ou com ~ (%q)", ErrWhitelistUnreadable, i+1, line)
 		}
 		wl = append(wl, line)
 	}

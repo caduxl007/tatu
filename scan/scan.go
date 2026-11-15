@@ -57,17 +57,22 @@ const progressEvery = 512
 // absolutos) listados em skips — usado para não medir duas vezes
 // subtrees já reivindicados por targets mais específicos.
 func DirWithSkips(path string, skips []string) Entry {
-	return DirWithSkipsProgress(path, skips, nil)
+	return DirWithSkipsProgress(context.Background(), path, skips, nil)
 }
 
-// DirWithSkipsProgress é DirWithSkips com callback de progresso.
-func DirWithSkipsProgress(path string, skips []string, onProgress ProgressFn) Entry {
+// DirWithSkipsProgress é DirWithSkips com contexto de cancelamento e
+// callback de progresso. Cancelado, devolve o que mediu até ali
+// (parcial honesto — fs.SkipAll encerra o walk sem erro).
+func DirWithSkipsProgress(ctx context.Context, path string, skips []string, onProgress ProgressFn) Entry {
 	e := Entry{Name: filepath.Base(path), Path: path, IsDir: true}
 	skip := make(map[string]struct{}, len(skips))
 	for _, s := range skips {
 		skip[s] = struct{}{}
 	}
 	filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err := ctx.Err(); err != nil {
+			return fs.SkipAll
+		}
 		if err != nil || d == nil {
 			return nil // ignora erros: parcial é aceitável
 		}

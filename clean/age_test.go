@@ -1,6 +1,7 @@
 package clean
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,7 +42,7 @@ func TestOlderThanFiltersPlanAndExecute(t *testing.T) {
 	// fresh fica com mtime de agora
 
 	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
-	plan, err := PlanWithOpts(targets, Options{OlderThan: 30 * 24 * time.Hour})
+	plan, err := PlanWithOpts(context.Background(), targets, Options{OlderThan: 30 * 24 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func TestOlderThanFiltersPlanAndExecute(t *testing.T) {
 	}
 
 	log, _ := core.NewOpLog()
-	total, freed := ExecuteWithOpts(plan, false, log, Options{OlderThan: 30 * 24 * time.Hour})
+	total, freed := ExecuteWithOpts(context.Background(), plan, false, log, Options{OlderThan: 30 * 24 * time.Hour})
 	if total != 4196 || freed["app"] != 4196 {
 		t.Fatalf("total=%d, want 4196", total)
 	}
@@ -66,7 +67,7 @@ func TestNoOlderThanCleansEverything(t *testing.T) {
 	cache := seedCache(t, home, "Library/Caches/App", 1024)
 	setOld(t, filepath.Join(cache, "payload.bin"), time.Hour) // recente
 	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
-	plan, err := PlanWithOpts(targets, Options{})
+	plan, err := PlanWithOpts(context.Background(), targets, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

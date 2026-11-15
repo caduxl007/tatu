@@ -40,11 +40,15 @@ func NewOpLog() (*OpLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, "Library", "Logs", "tatu")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	return NewOpLogAt(filepath.Join(home, "Library", "Logs", "tatu", "operations.log"))
+}
+
+// NewOpLogAt cria o log num caminho injetado (embutidores da lib).
+func NewOpLogAt(path string) (*OpLog, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	return &OpLog{path: filepath.Join(dir, "operations.log")}, nil
+	return &OpLog{path: path}, nil
 }
 
 // Append escreve um registro. Falha de log avisa, não derruba a operação.

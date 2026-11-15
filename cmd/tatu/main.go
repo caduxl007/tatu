@@ -123,7 +123,7 @@ func cmdClean(args []string) error {
 
 	// Medição com feedback ao vivo (TTY): spinner + running totals.
 	sp := ui.NewSpinner(os.Stderr, "Carregando whitelist…")
-	plan, err := clean.PlanWithOpts(targets, clean.Options{
+	plan, err := clean.PlanWithOpts(context.Background(), targets, clean.Options{
 		OlderThan: *olderThan,
 		OnProgress: func(label string, e scan.Entry) {
 			if *asJSON {
@@ -145,7 +145,7 @@ func cmdClean(args []string) error {
 	if err != nil {
 		return err
 	}
-	total, freed := clean.ExecuteWithOpts(plan, *dryRun, log, clean.Options{OlderThan: *olderThan})
+	total, freed := clean.ExecuteWithOpts(context.Background(), plan, *dryRun, log, clean.Options{OlderThan: *olderThan})
 
 	if *asJSON {
 		out := struct {
@@ -609,7 +609,7 @@ func cmdPurge(args []string) error {
 	}
 
 	sp := ui.NewSpinner(os.Stderr, "Descobrindo artifacts…")
-	arts, err := purge.Discover(*olderThan, func(root string, found int) {
+	arts, err := purge.Discover(context.Background(), *olderThan, func(root string, found int) {
 		if *asJSON {
 			return
 		}

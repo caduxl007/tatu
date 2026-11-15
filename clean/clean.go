@@ -3,6 +3,8 @@
 package clean
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +15,11 @@ import (
 	"github.com/cadu/tatu/core"
 	"github.com/cadu/tatu/scan"
 )
+
+// ErrWhitelistUnreadable é a sentinela de whitelist existente mas
+// ilegível/malformada: a limpeza aborta (fail-closed). Consumidores da
+// lib podem tratar com errors.Is.
+var ErrWhitelistUnreadable = errors.New("whitelist unreadable")
 
 var _ = core.ErrProtectedPath // garante dependência explícita do contrato core
 
@@ -74,26 +81,49 @@ type PlanItem struct {
 // Fail-closed: carrega a whitelist do usuário aqui dentro — se ela existe
 // mas está ilegível, Plan falha e nenhuma limpeza acontece, por CLI ou app.
 func Plan(targets []Target) ([]PlanItem, error) {
-	return PlanWithOpts(targets, Options{})
+	return PlanWithOpts(context.Background(), targets, Options{})
 }
 
-// PlanWithOpts parametriza plano e execução. OlderThan > 0 filtra por
+// Options parametriza plano e execução. OlderThan > 0 filtra por
 // atividade: dentro de um target, só entra o que está idle há mais de
 // OlderThan (mtime mais recente do subtree). Probe e AÇÃO usam o mesmo
 // predicado — o que foi previsto é exatamente o que é apagado.
+// WhitelistPath e HomeDir permitem embutir a lib sem depender do
+// ambiente do processo hospedeiro.
 type Options struct {
 	OlderThan time.Duration
 	// OnProgress(label string, e scan.Entry): running total por target.
 	OnProgress func(label string, e scan.Entry)
+	// WhitelistPath injeta o arquivo de whitelist (vazio = default do
+	// usuário em ~/.config/tatu/whitelist).
+	WhitelistPath string
+	// HomeDir injeta o HOME para resolução de ~ (vazio = ambiente).
+	HomeDir string
+}
+
+func (o Options) home() string {
+	if o.HomeDir != "" {
+		return o.HomeDir
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+func (o Options) expand(p string) string {
+	return expandHome(o.home(), p)
 }
 
 // PlanWithOpts é Plan com Options.
-func PlanWithOpts(targets []Target, opts Options) ([]PlanItem, error) {
-	wl, err := LoadWhitelist()
+func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanItem, error) {
+	wlPath := opts.WhitelistPath
+	if wlPath == "" {
+		wlPath = WhitelistPath()
+	}
+	wl, err := loadWhitelistAt(wlPath)
 	if err != nil {
 		return nil, err
 	}
-	claims := nestedTargets(targets)
+	claims := nestedTargets(targets, opts.home())
 	items := make([]PlanItem, 0, len(targets))
 	for _, t := range targets {
 		item := PlanItem{Target: t}
@@ -107,13 +137,16 @@ func PlanWithOpts(targets []Target, opts Options) ([]PlanItem, error) {
 			items = append(items, item)
 			continue
 		}
-		e := scan.DirWithSkipsProgress(expand(t.Path), claims[t.ID], func(running scan.Entry) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e := scan.DirWithSkipsProgress(ctx, opts.expand(t.Path), claims[t.ID], func(running scan.Entry) {
 			if opts.OnProgress != nil {
 				opts.OnProgress(t.Label, running)
 			}
 		})
 		if opts.OlderThan > 0 {
-			e = ageFiltered(expand(t.Path), e, claims[t.ID], opts.OlderThan)
+			e = ageFiltered(opts.expand(t.Path), e, claims[t.ID], opts.OlderThan, opts.home())
 		}
 		item.Size, item.Files = e.Size, e.Files
 		item.ModTime = e.ModTime
@@ -126,11 +159,11 @@ func PlanWithOpts(targets []Target, opts Options) ([]PlanItem, error) {
 // ageFiltered recalcula o tamanho do target contando apenas os filhos
 // diretos idle há mais de olderThan. Arquivos na raiz do target contam
 // pelo próprio mtime.
-func ageFiltered(root string, whole scan.Entry, claims []string, olderThan time.Duration) scan.Entry {
+func ageFiltered(root string, whole scan.Entry, claims []string, olderThan time.Duration, home string) scan.Entry {
 	cutoff := time.Now().Add(-olderThan)
 	skip := make(map[string]struct{}, len(claims))
 	for _, c := range claims {
-		skip[c] = struct{}{}
+		skip[expandHome(home, c)] = struct{}{}
 	}
 	out := scan.Entry{Path: whole.Path, IsDir: true}
 	entries, err := os.ReadDir(root)
@@ -161,8 +194,8 @@ func ageFiltered(root string, whole scan.Entry, claims []string, olderThan time.
 }
 
 // childEligible é o predicado COMPARTILHADO por preview e deleção:
-// mesma regra nos dois lados da fronteira: probe e ação usam o
-// mesmo padrão).
+// mesma regra nos dois lados da fronteira (probe e ação usam o mesmo
+// padrão).
 func childEligible(root, child string, olderThan time.Duration) bool {
 	if olderThan <= 0 {
 		return true
@@ -180,18 +213,18 @@ func childEligible(root, child string, olderThan time.Duration) bool {
 }
 
 // nestedTargets indexa, para cada target, os caminhos absolutos dos
-// outros targets aninhados sob ele. Quem é específico "reivindica" o
+// outros targets aninhados sob ele (home injetável para embutidores). Quem é específico "reivindica" o
 // subtree: o target amplo não mede nem limpa o que já tem dono — sem
 // isso, ~/Library/Caches contaria (e limparia) Yarn/Google/Arc duas vezes.
-func nestedTargets(targets []Target) map[string][]string {
+func nestedTargets(targets []Target, home string) map[string][]string {
 	claims := make(map[string][]string)
 	for _, t := range targets {
-		abs := expand(t.Path)
+		abs := expandHome(home, t.Path)
 		for _, other := range targets {
 			if other.ID == t.ID {
 				continue
 			}
-			oabs := expand(other.Path)
+			oabs := expandHome(home, other.Path)
 			if strings.HasPrefix(oabs, abs+string(filepath.Separator)) {
 				claims[t.ID] = append(claims[t.ID], oabs)
 			}
@@ -203,18 +236,18 @@ func nestedTargets(targets []Target) map[string][]string {
 // Execute executa um plano. Toda deleção passa pelo core (oplog incluso).
 // Retorna bytes liberados por item e o total.
 func Execute(items []PlanItem, dryRun bool, log *core.OpLog) (int64, map[string]int64) {
-	return ExecuteWithOpts(items, dryRun, log, Options{})
+	return ExecuteWithOpts(context.Background(), items, dryRun, log, Options{})
 }
 
 // ExecuteWithOpts é Execute com Options; a idade é RE-checada no limite
 // da deleção (childEligible): o que envelheceu/ativou entre preview e
 // execução é tratado pelo predicado, não pelo preview stale.
-func ExecuteWithOpts(items []PlanItem, dryRun bool, log *core.OpLog, opts Options) (int64, map[string]int64) {
+func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *core.OpLog, opts Options) (int64, map[string]int64) {
 	targets := make([]Target, len(items))
 	for i, it := range items {
 		targets[i] = it.Target
 	}
-	claims := nestedTargets(targets)
+	claims := nestedTargets(targets, opts.home())
 
 	freed := map[string]int64{}
 	var total int64
@@ -231,7 +264,10 @@ func ExecuteWithOpts(items []PlanItem, dryRun bool, log *core.OpLog, opts Option
 			total += it.Size
 			continue
 		}
-		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan)
+		if err := ctx.Err(); err != nil {
+			return total, freed
+		}
+		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, opts.home())
 		if err != nil {
 			logAppend(log, it.Target, 0, core.ModeSkipped, err.Error())
 			continue
@@ -247,8 +283,8 @@ func ExecuteWithOpts(items []PlanItem, dryRun bool, log *core.OpLog, opts Option
 	return total, freed
 }
 
-func cleanTarget(t Target, claims []string, olderThan time.Duration) (int64, error) {
-	root := expand(t.Path)
+func cleanTarget(t Target, claims []string, olderThan time.Duration, home string) (int64, error) {
+	root := expandHome(home, t.Path)
 	whole := scan.DirWithSkips(root, claims)
 	if whole.Size == 0 {
 		return 0, nil
@@ -313,8 +349,13 @@ func actionFor(m core.OpMode) string {
 }
 
 func expand(p string) string {
+	home, _ := os.UserHomeDir()
+	return expandHome(home, p)
+}
+
+// expandHome resolve ~ contra o home dado (injeção p/ lib).
+func expandHome(home, p string) string {
 	if len(p) > 1 && p[0] == '~' {
-		home, _ := os.UserHomeDir()
 		return filepath.Join(home, p[1:])
 	}
 	return p

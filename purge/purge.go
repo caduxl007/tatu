@@ -5,6 +5,9 @@
 package purge
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -44,7 +47,7 @@ func Roots() ([]string, error) {
 		return DefaultRoots, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrRootsUnreadable, err)
 	}
 	var roots []string
 	for _, raw := range strings.Split(string(data), "\n") {
@@ -60,6 +63,10 @@ func Roots() ([]string, error) {
 	return roots, nil
 }
 
+// ErrRootsUnreadable é a sentinela de purge_roots existente mas ilegível
+// (fail-closed: o purge aborta em vez de escanear raízes default).
+var ErrRootsUnreadable = errors.New("purge roots unreadable")
+
 // Artifact é um candidato encontrado.
 type Artifact struct {
 	Project  string        `json:"project"` // raiz do projeto (~/…)
@@ -72,16 +79,25 @@ type Artifact struct {
 	Reason   string        `json:"reason,omitempty"` // por que não é elegível
 }
 
-// Discover escaneia as raízes (até maxDepth níveis) procurando artifacts.
-// onProject é chamado ao terminar cada raiz (feedback ao vivo).
-func Discover(olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
+// Discover escaneia as raízes configuradas (até maxDepth níveis)
+// procurando artifacts. onProject é chamado ao terminar cada raiz.
+// Cancelável via contexto (parcial honesto).
+func Discover(ctx context.Context, olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
 	roots, err := Roots()
 	if err != nil {
 		return nil, err
 	}
+	return DiscoverRoots(ctx, roots, olderThan, onProject)
+}
+
+// DiscoverRoots é Discover com raízes injetadas (embutidores da lib).
+func DiscoverRoots(ctx context.Context, roots []string, olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
 	cutoff := time.Now().Add(-olderThan)
 	var out []Artifact
 	for _, root := range roots {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
 		r := expand(root)
 		if _, err := os.Stat(r); err != nil {
 			if onProject != nil {
@@ -90,7 +106,7 @@ func Discover(olderThan time.Duration, onProject func(root string, found int)) (
 			continue
 		}
 		found := 0
-		walkArtifacts(r, maxDepth, func(dir string) {
+		walkArtifacts(ctx, r, maxDepth, func(dir string) {
 			found++
 			out = append(out, inspectArtifact(dir, cutoff))
 		})
@@ -106,8 +122,8 @@ const maxDepth = 6
 
 // walkArtifacts desce até maxDepth procurando diretórios com nome de
 // artifact; ao achar um, NÃO desce dentro dele (é o alvo inteiro).
-func walkArtifacts(dir string, depth int, fn func(string)) {
-	if depth <= 0 {
+func walkArtifacts(ctx context.Context, dir string, depth int, fn func(string)) {
+	if depth <= 0 || ctx.Err() != nil {
 		return
 	}
 	entries, err := os.ReadDir(dir)
@@ -115,6 +131,9 @@ func walkArtifacts(dir string, depth int, fn func(string)) {
 		return
 	}
 	for _, e := range entries {
+		if ctx.Err() != nil {
+			return
+		}
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") && !isArtifact(e.Name()) {
 			continue
 		}
@@ -122,7 +141,7 @@ func walkArtifacts(dir string, depth int, fn func(string)) {
 			fn(filepath.Join(dir, e.Name()))
 			continue // não desce dentro do artifact
 		}
-		walkArtifacts(filepath.Join(dir, e.Name()), depth-1, fn)
+		walkArtifacts(ctx, filepath.Join(dir, e.Name()), depth-1, fn)
 	}
 }
 

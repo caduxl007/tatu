@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cadu/tatu/internal/core"
+	"github.com/cadu/tatu/core"
 )
 
 // fakeApp cria um bundle .app mínimo com Info.plist XML válido.

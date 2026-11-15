@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cadu/tatu/internal/core"
+	"github.com/cadu/tatu/core"
 )
 
 // newHome cria um $HOME temporário hermético e devolve seu caminho.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cadu/tatu/internal/core"
-	"github.com/cadu/tatu/internal/scan"
+	"github.com/cadu/tatu/core"
+	"github.com/cadu/tatu/scan"
 )
 
 var _ = core.ErrProtectedPath // garante dependência explícita do contrato core

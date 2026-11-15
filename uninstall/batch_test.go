@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cadu/tatu/internal/core"
+	"github.com/cadu/tatu/core"
 )
 
 // Batch: dois apps instalados, um rodando (recusado) e um normal.

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cadu/tatu/internal/core"
+	"github.com/cadu/tatu/core"
 )
 
 // Invariante: todo target padrão precisa passar pelo pathguard.

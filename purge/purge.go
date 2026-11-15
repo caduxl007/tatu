@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cadu/tatu/internal/core"
-	"github.com/cadu/tatu/internal/scan"
-	"github.com/cadu/tatu/internal/ui"
+	"github.com/cadu/tatu/core"
+	"github.com/cadu/tatu/scan"
+	"github.com/cadu/tatu/ui"
 )
 
 // DefaultRoots são as raízes de projetos escaneadas quando não há config.

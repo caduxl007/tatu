@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cadu/tatu/internal/core"
-	"github.com/cadu/tatu/internal/scan"
+	"github.com/cadu/tatu/core"
+	"github.com/cadu/tatu/scan"
 )
 
 // AppsRoots são os únicos lugares onde bundles .app podem ser desinstalados.

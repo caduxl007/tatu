@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -94,37 +95,65 @@ func humanSize(b int64) string {
 	}
 }
 
+// durationFlag é flag.Value que aceita as unidades da stdlib (ns…h) MAIS
+// "d" (dias) e "w" (semanas), que o time.ParseDuration não suporta — os
+// exemplos de --older-than 30d não podiam parsear de outra forma.
+type durationFlag time.Duration
+
+func (d *durationFlag) String() string { return time.Duration(*d).String() }
+
+func (d *durationFlag) Set(v string) error {
+	n := v
+	unit := time.Second
+	switch {
+	case strings.HasSuffix(v, "d"):
+		unit, n = 24*time.Hour, strings.TrimSuffix(v, "d")
+	case strings.HasSuffix(v, "w"):
+		unit, n = 7*24*time.Hour, strings.TrimSuffix(v, "w")
+	default:
+		parsed, err := time.ParseDuration(v)
+		if err != nil {
+			return fmt.Errorf("duração inválida %q (unidades: s, m, h, d, w — ex.: 30d)", v)
+		}
+		*d = durationFlag(parsed)
+		return nil
+	}
+	// multiplicar time.Duration×time.Duration é ns×ns e OVERFLOWA:
+	// parseamos a contagem inteira e multiplicamos uma vez só.
+	count, err := strconv.Atoi(n)
+	if err != nil || count < 0 {
+		return fmt.Errorf("duração inválida %q (ex.: 30d, 2w)", v)
+	}
+	*d = durationFlag(time.Duration(count) * unit)
+	return nil
+}
+
+// planTotal soma os bytes elegíveis (não recusados/whitelisted) do plano.
+func planTotal(plan []clean.PlanItem) int64 {
+	var t int64
+	for _, it := range plan {
+		if it.Error == "" && !it.Whitelisted {
+			t += it.Size
+		}
+	}
+	return t
+}
+
 func cmdClean(args []string) error {
 	fs := flag.NewFlagSet("clean", flag.ExitOnError)
 	dryRun := fs.Bool("dry-run", false, "apenas prevê, não deleta")
 	yes := fs.Bool("yes", false, "confirma a limpeza real (obrigatória sem --dry-run)")
-	olderThan := fs.Duration("older-than", 0, "só limpa o que está idle há mais de DURAÇÃO (ex.: 30d); default = tudo")
+	var olderThan durationFlag
+	fs.Var(&olderThan, "older-than", "só limpa o que está idle há mais de DURAÇÃO (ex.: 30d, 2w); default = tudo")
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	fs.Parse(args)
-
-	// Portão de confirmação: limpeza real só roda com --yes (não-interativo,
-	// ex.: app) ou confirmação digitada em TTY. Regra: credencial
-	// cacheada/sessão anterior não é consentimento renovado.
-	if !*dryRun && !*yes {
-		fi, err := os.Stdin.Stat()
-		isTTY := err == nil && fi.Mode()&os.ModeCharDevice != 0
-		if !isTTY {
-			return fmt.Errorf("clean: modo real exige --yes (ou --dry-run para preview). Nunca rode limpeza real sem revisar o preview antes")
-		}
-		fmt.Print("⚠  Isso vai DELETAR os itens listados. Revise `tatu clean --dry-run` antes.\nConfirmar? [digite SIM] ")
-		var answer string
-		fmt.Scanln(&answer)
-		if answer != "SIM" {
-			return fmt.Errorf("clean: abortado pelo usuário")
-		}
-	}
 
 	targets := clean.DefaultTargets()
 
 	// Medição com feedback ao vivo (TTY): spinner + running totals.
 	sp := ui.NewSpinner(os.Stderr, "Carregando whitelist…")
 	plan, err := clean.PlanWithOpts(context.Background(), targets, clean.Options{
-		OlderThan: *olderThan,
+		OlderThan: time.Duration(olderThan),
 		OnProgress: func(label string, e scan.Entry) {
 			if *asJSON {
 				return
@@ -141,11 +170,27 @@ func cmdClean(args []string) error {
 		return err // fail-closed: whitelist ilegível aborta aqui
 	}
 
+	// Portão de confirmação DEPOIS do plano: o usuário confirma vendo o
+	// que será afetado (e a whitelist já validada — fail-closed primeiro).
+	if !*dryRun && !*yes {
+		fi, statErr := os.Stdin.Stat()
+		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
+		if !isTTY {
+			return fmt.Errorf("clean: modo real exige --yes (ou --dry-run para preview). Nunca rode limpeza real sem revisar o preview antes")
+		}
+		fmt.Printf("⚠  Isso vai DELETAR os itens acima (%s no total). Revise `tatu clean --dry-run` antes.\nConfirmar? [digite SIM] ", ui.HumanBytes(planTotal(plan)))
+		var answer string
+		fmt.Scanln(&answer)
+		if answer != "SIM" {
+			return fmt.Errorf("clean: abortado pelo usuário")
+		}
+	}
+
 	log, err := core.NewOpLog()
 	if err != nil {
 		return err
 	}
-	total, freed := clean.ExecuteWithOpts(context.Background(), plan, *dryRun, log, clean.Options{OlderThan: *olderThan})
+	total, freed := clean.ExecuteWithOpts(context.Background(), plan, *dryRun, log, clean.Options{OlderThan: time.Duration(olderThan)})
 
 	if *asJSON {
 		out := struct {
@@ -154,7 +199,7 @@ func cmdClean(args []string) error {
 			Plan          []clean.PlanItem `json:"plan"`
 			TotalFreed    int64            `json:"total_freed"`
 			FreedByTarget map[string]int64 `json:"freed_by_target"`
-		}{*dryRun, durString(*olderThan), plan, total, freed}
+		}{*dryRun, durString(time.Duration(olderThan)), plan, total, freed}
 		return json.NewEncoder(os.Stdout).Encode(out)
 	}
 
@@ -163,8 +208,8 @@ func cmdClean(args []string) error {
 		mode = "PREVIEW (dry-run)"
 	}
 	fmt.Printf("\033[1mClean — %s\033[0m\n", mode)
-	if *olderThan > 0 {
-		fmt.Printf("%s(regra de idade: idle há mais de %s)%s\n", ui.Dim, durString(*olderThan), ui.Reset)
+	if time.Duration(olderThan) > 0 {
+		fmt.Printf("%s(regra de idade: idle há mais de %s)%s\n", ui.Dim, durString(time.Duration(olderThan)), ui.Reset)
 	}
 
 	sections := []struct {
@@ -205,7 +250,7 @@ func cmdClean(args []string) error {
 				ui.Item(os.Stdout, "·", ui.Dim, label, ui.HumanBytes(0), path)
 			default:
 				age := ""
-				if !it.ModTime.IsZero() && *olderThan > 0 {
+				if !it.ModTime.IsZero() && time.Duration(olderThan) > 0 {
 					age = fmt.Sprintf(" · idle ≤%s", ui.HumanAge(time.Since(it.ModTime)))
 				}
 				ui.Item(os.Stdout, "✓", ui.Green, label, ui.HumanBytes(it.Size), path+age)
@@ -574,7 +619,15 @@ func durString(d time.Duration) string {
 	if d == 0 {
 		return ""
 	}
-	return ui.HumanAge(d)
+	day := 24 * time.Hour
+	switch {
+	case d%(7*day) == 0:
+		return fmt.Sprintf("%dw", int(d/(7*day)))
+	case d%day == 0:
+		return fmt.Sprintf("%dd", int(d/day))
+	default:
+		return d.String()
+	}
 }
 
 func humanCount(n int64) string {
@@ -590,7 +643,8 @@ func cmdPurge(args []string) error {
 	fs := flag.NewFlagSet("purge", flag.ExitOnError)
 	dryRun := fs.Bool("dry-run", false, "apenas prevê, não deleta")
 	yes := fs.Bool("yes", false, "confirma execução real")
-	olderThan := fs.Duration("older-than", 7*24*time.Hour, "só purge o que está idle há mais de DURAÇÃO (default 7d)")
+	var olderThan durationFlag = durationFlag(7 * 24 * time.Hour)
+	fs.Var(&olderThan, "older-than", "só purge o que está idle há mais de DURAÇÃO (default 7d; aceita 30d, 2w)")
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	roots := fs.Bool("roots", false, "mostra as raízes escaneadas e como configurar")
 	fs.Parse(args)
@@ -609,7 +663,7 @@ func cmdPurge(args []string) error {
 	}
 
 	sp := ui.NewSpinner(os.Stderr, "Descobrindo artifacts…")
-	arts, err := purge.Discover(context.Background(), *olderThan, func(root string, found int) {
+	arts, err := purge.Discover(context.Background(), time.Duration(olderThan), func(root string, found int) {
 		if *asJSON {
 			return
 		}
@@ -630,7 +684,7 @@ func cmdPurge(args []string) error {
 		if !isTTY {
 			return fmt.Errorf("purge: modo real exige --yes (ou --dry-run para preview)")
 		}
-		fmt.Printf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts elegíveis (idle > %s).\nRevise `tatu purge --dry-run` antes.\nConfirmar? [digite SIM] ", durString(*olderThan))
+		fmt.Printf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts elegíveis (idle > %s).\nRevise `tatu purge --dry-run` antes.\nConfirmar? [digite SIM] ", durString(time.Duration(olderThan)))
 		var answer string
 		fmt.Scanln(&answer)
 		if answer != "SIM" {
@@ -652,15 +706,15 @@ func cmdPurge(args []string) error {
 		}
 		var runErr error
 		if !*dryRun {
-			total = purge.Execute(arts, *olderThan, log)
+			total = purge.Execute(arts, time.Duration(olderThan), log)
 		}
 		out := struct {
-			DryRun    string           `json:"dry_run"`
+			DryRun    bool             `json:"dry_run"`
 			OlderThan string           `json:"older_than"`
 			Artifacts []purge.Artifact `json:"artifacts"`
 			Total     int64            `json:"total"`
 			Error     string           `json:"error,omitempty"`
-		}{fmt.Sprintf("%t", *dryRun), durString(*olderThan), arts, total, errToMsg(runErr)}
+		}{*dryRun, durString(time.Duration(olderThan)), arts, total, errToMsg(runErr)}
 		return json.NewEncoder(os.Stdout).Encode(out)
 	}
 
@@ -668,7 +722,7 @@ func cmdPurge(args []string) error {
 	if !*dryRun {
 		mode = "EXECUTADO"
 	}
-	fmt.Printf("\033[1mPurge — %s\033[0m %s(idle > %s)%s\n", mode, ui.Dim, durString(*olderThan), ui.Reset)
+	fmt.Printf("\033[1mPurge — %s\033[0m %s(idle > %s)%s\n", mode, ui.Dim, durString(time.Duration(olderThan)), ui.Reset)
 	if len(arts) == 0 {
 		fmt.Printf("  · nenhum artifact encontrado nas raízes configuradas\n")
 		return nil
@@ -701,7 +755,7 @@ func cmdPurge(args []string) error {
 	}
 
 	if !*dryRun {
-		eligibleTotal = purge.Execute(arts, *olderThan, log)
+		eligibleTotal = purge.Execute(arts, time.Duration(olderThan), log)
 	}
 	verb := "Freed"
 	if *dryRun {
@@ -717,13 +771,13 @@ func cmdWhitelist(args []string) error {
 		return err
 	}
 	fmt.Printf("Whitelist: %s\n", clean.WhitelistPath())
-	if len(wl) == 0 {
+	if len(wl.Entries) == 0 {
 		fmt.Println("  (vazia — nenhum caminho protegido além das regras internas)")
 		fmt.Println("\nPara proteger um caminho, crie o arquivo com um caminho por linha:")
 		fmt.Printf("  mkdir -p ~/.config/tatu && echo '~/Library/Caches/KeepMe' > %s\n", clean.WhitelistPath())
 		return nil
 	}
-	for _, e := range wl {
+	for _, e := range wl.Entries {
 		fmt.Printf("  %s\n", e)
 	}
 	fmt.Println("\nAlvos que conflitem com essas entradas são mantidos (nunca limpos).")

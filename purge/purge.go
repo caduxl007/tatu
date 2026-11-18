@@ -160,9 +160,10 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 		Name:    filepath.Base(dir),
 		Path:    dir,
 	}
-	// Proteções primeiro (mesmo sem medir tamanho).
-	if nested, _ := dirExists(filepath.Join(dir, ".git")); nested {
-		a.Reason = "contains .git (nested repo)"
+	// Proteções primeiro (mesmo sem medir tamanho). .git pode ser
+	// diretório OU arquivo (worktree/submodule) — ambos contam como repo.
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		a.Reason = "contains .git (nested repo or worktree)"
 		return a
 	}
 	if reason := hasKeyMaterial(dir); reason != "" {
@@ -184,14 +185,28 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 	return a
 }
 
-func dirExists(p string) (bool, error) {
-	info, err := os.Stat(p)
-	return err == nil && info.IsDir(), err
+// hasKeyMaterial procura chaves de deploy na raiz do artifact E no
+// subnível imediato (padrão raso, barato — o que a documentação promete).
+func hasKeyMaterial(dir string) string {
+	if reason := keyFilesIn(dir); reason != "" {
+		return reason
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if reason := keyFilesIn(filepath.Join(dir, e.Name())); reason != "" {
+			return reason
+		}
+	}
+	return ""
 }
 
-// hasKeyMaterial procura um nível de chaves de deploy (padrão raso,
-// barato): raiz do artifact e subnível imediato.
-func hasKeyMaterial(dir string) string {
+func keyFilesIn(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""

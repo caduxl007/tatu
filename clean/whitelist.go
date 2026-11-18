@@ -10,10 +10,18 @@ import (
 // Whitelist é a lista de caminhos protegidos pelo usuário
 // (~/.config/tatu/whitelist, um caminho por linha, # inicia comentário).
 //
-// Contrato fail-closed: arquivo ausente = lista vazia;
-// arquivo existente mas ilegível = ERRO, e a limpeza para. Nunca segue
-// sem a whitelist.
-type Whitelist []string
+// Contrato fail-closed: arquivo ausente = lista vazia; arquivo existente
+// mas ilegível = ERRO, e a limpeza para. Nunca segue sem a whitelist.
+type Whitelist struct {
+	// home contra o qual entradas com ~ resolvem (injeção p/ lib;
+	// vazio = $HOME do processo).
+	home string
+	// Entries são os caminhos protegidos, como escritos no arquivo.
+	Entries []string `json:"entries"`
+}
+
+// vazio-útil p/ chamadores: Matches em lista vazia sempre é false.
+var _ = Whitelist{}.Matches
 
 // WhitelistPath retorna o caminho do arquivo de whitelist.
 func WhitelistPath() string {
@@ -29,31 +37,31 @@ func WhitelistPath() string {
 //   - arquivo existe mas ilegível ou com linha inválida: erro (fail-closed),
 //     sempre wrap da sentinela ErrWhitelistUnreadable
 func LoadWhitelist() (Whitelist, error) {
-	return loadWhitelistAt(WhitelistPath())
+	return loadWhitelistAt(WhitelistPath(), "")
 }
 
-// loadWhitelistAt é LoadWhitelist com caminho injetado (lib).
-func loadWhitelistAt(path string) (Whitelist, error) {
+// loadWhitelistAt é LoadWhitelist com caminho e home injetados (lib).
+func loadWhitelistAt(path, home string) (Whitelist, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return Whitelist{home: home}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s existe mas não pôde ser lida (%v): limpeza abortada por fail-closed", ErrWhitelistUnreadable, path, err)
+		return Whitelist{home: home}, fmt.Errorf("%w: %s existe mas não pôde ser lida (%v): limpeza abortada por fail-closed", ErrWhitelistUnreadable, path, err)
 	}
-	var wl Whitelist
+	wl := Whitelist{home: home}
 	for i, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		if strings.Contains(line, "\t") {
-			return nil, fmt.Errorf("%w: linha %d: tab não é separador — um caminho por linha (%q)", ErrWhitelistUnreadable, i+1, line)
+			return Whitelist{home: home}, fmt.Errorf("%w: linha %d: tab não é separador — um caminho por linha (%q)", ErrWhitelistUnreadable, i+1, line)
 		}
 		if !filepath.IsAbs(line) && !strings.HasPrefix(line, "~") {
-			return nil, fmt.Errorf("%w: linha %d: use caminho absoluto ou com ~ (%q)", ErrWhitelistUnreadable, i+1, line)
+			return Whitelist{home: home}, fmt.Errorf("%w: linha %d: use caminho absoluto ou com ~ (%q)", ErrWhitelistUnreadable, i+1, line)
 		}
-		wl = append(wl, line)
+		wl.Entries = append(wl.Entries, line)
 	}
 	return wl, nil
 }
@@ -63,12 +71,16 @@ func loadWhitelistAt(path string) (Whitelist, error) {
 // o target está sob a entrada, ou a entrada está sob o target.
 // Em caso de dúvida, protege — nunca o contrário.
 func (wl Whitelist) Matches(path string) bool {
-	if len(wl) == 0 {
+	if len(wl.Entries) == 0 {
 		return false
 	}
-	abs := resolvePath(path)
-	for _, entry := range wl {
-		e := resolvePath(entry)
+	home := wl.home
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	abs := resolvePathIn(home, path)
+	for _, entry := range wl.Entries {
+		e := resolvePathIn(home, entry)
 		if abs == e ||
 			strings.HasPrefix(abs, e+string(filepath.Separator)) ||
 			strings.HasPrefix(e, abs+string(filepath.Separator)) {
@@ -78,9 +90,13 @@ func (wl Whitelist) Matches(path string) bool {
 	return false
 }
 
-func resolvePath(p string) string {
+func resolvePath(p string) string { return resolvePathIn("", p) }
+
+func resolvePathIn(home, p string) string {
 	if strings.HasPrefix(p, "~") {
-		home, _ := os.UserHomeDir()
+		if home == "" {
+			home, _ = os.UserHomeDir()
+		}
 		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
 	}
 	abs, err := filepath.Abs(p)

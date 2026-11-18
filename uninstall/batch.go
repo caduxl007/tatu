@@ -1,6 +1,7 @@
 package uninstall
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,16 +36,29 @@ func PlanMultiOf(bundleIDs []string, withData bool) *PlanMulti {
 // entre o enter e o prompt de confirmação).
 func PlanMultiOfApps(apps []App, bundleIDs []string, withData bool) *PlanMulti {
 	installed := map[string]int{}
-	byID := map[string]App{}
+	byID := map[string][]App{}
 	for _, a := range apps {
 		installed[a.BundleID]++
-		byID[a.BundleID] = a
+		byID[a.BundleID] = append(byID[a.BundleID], a)
 	}
 	pm := &PlanMulti{SharedData: map[string]bool{}}
 	for _, id := range bundleIDs {
-		a, ok := byID[id]
+		copies, ok := byID[id]
 		if !ok {
-			continue // desconhecido: o picker só oferece instalados
+			// ID ausente vira plano recusado (dado visível), não skip mudo
+			pm.Plans = append(pm.Plans, &Plan{
+				App:     App{BundleID: id, Name: id},
+				Refusal: ErrAppNotFound.Error(),
+			})
+			continue
+		}
+		// cópias duplicadas: prefere a que NÃO está rodando
+		a := copies[0]
+		for _, c := range copies {
+			if !c.Running {
+				a = c
+				break
+			}
 		}
 		p := planForApp(a, withData)
 		if withData && installed[id] > 1 {
@@ -151,11 +165,12 @@ func installedPrefixGuard(name string, installed map[string]bool) bool {
 // falso positivo, sempre fechando na direção de não deletar).
 // O caller decide preview/confirm; a remoção é SEMPRE via Lixeira.
 func FindOrphans() []Orphan {
+	// inventário paralelo único (ListAppsInRoots): sem pgrep por app —
+	// Running nem é usado aqui.
+	allRoots := append(append([]string{}, AppsRoots...), SystemAppsRoots...)
 	installed := map[string]bool{}
-	for _, root := range append(append([]string{}, AppsRoots...), SystemAppsRoots...) {
-		for _, a := range listAppsIn(root) {
-			installed[a.BundleID] = true
-		}
+	for _, a := range ListAppsInRoots(context.Background(), allRoots) {
+		installed[a.BundleID] = true
 	}
 	home, _ := os.UserHomeDir()
 	var out []Orphan
@@ -227,28 +242,4 @@ func ExecuteOrphans(orphans []Orphan, dryRun bool, log *core.OpLog) (int64, []er
 		}
 	}
 	return total, errs
-}
-
-// listAppsIn é ListApps restrito a uma raiz (reuso da detecção de órfãos).
-func listAppsIn(root string) []App {
-	var apps []App
-	entries, err := os.ReadDir(expand(root))
-	if err != nil {
-		return nil
-	}
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".app") {
-			continue
-		}
-		path := filepath.Join(expand(root), e.Name())
-		bundleID, executable, err := readInfoPlist(path)
-		if err != nil {
-			continue
-		}
-		apps = append(apps, App{
-			Name: strings.TrimSuffix(e.Name(), ".app"), BundleID: bundleID,
-			Executable: executable, Path: path, Running: isRunning(executable),
-		})
-	}
-	return apps
 }

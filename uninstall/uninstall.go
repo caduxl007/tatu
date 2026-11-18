@@ -202,18 +202,6 @@ func runningSet() map[string]bool {
 	return set
 }
 
-// isRunning mantido para compatibilidade; prefira runningSet.
-func isRunning(executable string) bool {
-	if executable == "" {
-		return false
-	}
-	out, err := exec.Command("pgrep", "-x", "--", executable).Output()
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(string(out)) != ""
-}
-
 // leftoverCandidates define onde procurar e com qual evidência.
 // Sempre nome/ID EXATO; nada de prefixo de vendor.
 type candidate struct {

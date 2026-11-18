@@ -36,18 +36,35 @@ var AllowedCleanRoots = []string{
 var ErrProtectedPath = errors.New("path is protected or outside allowed roots")
 
 func expand(p string) string {
+	return expandIn("", p)
+}
+
+// expandIn resolve ~ contra home injetado ("" = $HOME do processo).
+func expandIn(homeOpt, p string) string {
 	if strings.HasPrefix(p, "~") {
-		home, _ := homeDir()
-		return filepath.Join(home, strings.TrimPrefix(p, "~"))
+		return filepath.Join(homeOrEnv(homeOpt), strings.TrimPrefix(p, "~"))
 	}
 	return p
+}
+
+// homeOrEnv devolve o home injetado ou o do ambiente.
+func homeOrEnv(homeOpt string) string {
+	if homeOpt != "" {
+		return homeOpt
+	}
+	home, _ := homeDir()
+	return home
 }
 
 // resolve aplica EvalSymlinks + Abs; para caminhos inexistentes, resolve
 // o ancestral existente mais próximo e reapensa o resto — sem isso, um
 // target ainda não criado sob /var fica fora do prefixo /private/var.
 func resolve(p string) string {
-	abs := expand(p)
+	return resolveIn("", p)
+}
+
+func resolveIn(homeOpt, p string) string {
+	abs := expandIn(homeOpt, p)
 	if r, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = r
 	} else {
@@ -83,11 +100,15 @@ func resolve(p string) string {
 	return abs
 }
 
-// ValidateCleanPath valida que path é um alvo de limpeza legítimo:
-// dentro de uma AllowedCleanRoots (após resolução de symlinks e ".."),
-// fora de qualquer ProtectedPrefixes.
+// ValidateCleanPath valida que path é um alvo de limpeza legítimo
+// (contra o $HOME do processo). Embutidores usam ValidateCleanPathIn.
 func ValidateCleanPath(path string) error {
-	resolved := resolve(path)
+	return ValidateCleanPathIn("", path)
+}
+
+// ValidateCleanPathIn é ValidateCleanPath com home injetado ("" = $HOME).
+func ValidateCleanPathIn(homeOpt, path string) error {
+	resolved := resolveIn(homeOpt, path)
 	if resolved == "" {
 		return ErrProtectedPath
 	}
@@ -96,9 +117,10 @@ func ValidateCleanPath(path string) error {
 			return ErrProtectedPath
 		}
 	}
-	home := resolve("~")
+	// home também em espaço resolvido (symlinks): /var vs /private/var
+	home := resolveIn(homeOpt, "~")
 	for _, root := range AllowedCleanRoots {
-		r := resolve(root)
+		r := resolveIn(homeOpt, root)
 		if resolved == r || strings.HasPrefix(resolved, r+string(filepath.Separator)) {
 			if !strings.HasPrefix(resolved, home) {
 				return ErrProtectedPath

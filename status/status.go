@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -81,7 +82,7 @@ func Collect(ctx context.Context) *Snapshot {
 			s.CollectErrs = append(s.CollectErrs, "disk: "+err.Error())
 		}
 	}
-	if m, err := memory(); err == nil {
+	if m, err := memory(ctx); err == nil {
 		s.Memory = m
 	} else {
 		s.CollectErrs = append(s.CollectErrs, "memory: "+err.Error())
@@ -100,21 +101,26 @@ func diskFor(mount string) (Disk, error) {
 	return Disk{MountPoint: mount, TotalBytes: total, FreeBytes: free, UsedPct: used}, nil
 }
 
-// memory usa sysctl hw.memsize + vm_stat. Falha parcial não derruba o resto.
-func memory() (*Memory, error) {
-	total, err := sysctlUint64("hw.memsize")
+// memory usa sysctl hw.memsize + vm_stat (com contexto). O tamanho de
+// página vem do PRÓPRIO vm_stat ("page size of N bytes") — hardcode
+// de 16KB multiplicava por 4x a RAM usada em Intel (página de 4KB).
+func memory(ctx context.Context) (*Memory, error) {
+	total, err := sysctlUint64(ctx, "hw.memsize")
 	if err != nil {
 		return nil, err
 	}
-	out, err := exec.Command("vm_stat").Output()
+	out, err := exec.CommandContext(ctx, "vm_stat").Output()
 	if err != nil {
 		return nil, err
 	}
-	pages := parseVMStat(string(out))
+	pages, pageSize := parseVMStat(string(out))
 	if pages == 0 {
 		return nil, errors.New("vm_stat: no page counts parsed")
 	}
-	used := pages * 16384 // página ARM/x86_64 padrão de 16KB não é garantida; aproximação
+	if pageSize == 0 {
+		pageSize = 16384 // fallback documentado; ARM usa 16K
+	}
+	used := pages * pageSize
 	if used > total {
 		used = total
 	}
@@ -125,9 +131,15 @@ func memory() (*Memory, error) {
 	}, nil
 }
 
-// parseVMStat soma páginas usadas (active + inactive + wired + speculative).
-func parseVMStat(out string) uint64 {
-	var sum uint64
+// parseVMStat soma páginas usadas (active + inactive + wired + speculative)
+// e extrai o page size do cabeçalho ("page size of 4096 bytes").
+func parseVMStat(out string) (sum, pageSize uint64) {
+	for _, line := range splitLines(out) {
+		// cabeçalho: "Mach VM page size of 4096 bytes" ou similar
+		if idx := strings.Index(line, "page size of "); idx >= 0 {
+			pageSize = parseLeadingUint(line[idx+len("page size of "):])
+		}
+	}
 	for _, key := range []string{"Pages active", "Pages inactive", "Pages wired down", "Pages speculative"} {
 		for _, line := range splitLines(out) {
 			if len(line) > len(key) && line[:len(key)] == key {
@@ -144,11 +156,20 @@ func parseVMStat(out string) uint64 {
 			}
 		}
 	}
-	return sum
+	return sum, pageSize
 }
 
-func sysctlUint64(name string) (uint64, error) {
-	out, err := exec.Command("sysctl", "-n", name).Output()
+// parseLeadingUint lê os dígitos à frente de s (0 se não houver).
+func parseLeadingUint(s string) uint64 {
+	var v uint64
+	for i := 0; i < len(s) && s[i] >= '0' && s[i] <= '9'; i++ {
+		v = v*10 + uint64(s[i]-'0')
+	}
+	return v
+}
+
+func sysctlUint64(ctx context.Context, name string) (uint64, error) {
+	out, err := exec.CommandContext(ctx, "sysctl", "-n", name).Output()
 	if err != nil {
 		return 0, err
 	}

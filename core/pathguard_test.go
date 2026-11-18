@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestValidateCleanPathAllowsUserCaches(t *testing.T) {
 	if err := ValidateCleanPath("~/Library/Caches/com.apple.Safari"); err != nil {
@@ -27,5 +31,43 @@ func TestValidateCleanPathRejectsEscape(t *testing.T) {
 	// symlink apontando para fora das raízes permitidas
 	if err := ValidateCleanPath("~/Library/Caches/../../../System"); err == nil {
 		t.Fatal("expected refusal for traversal escape")
+	}
+}
+
+// Symlink REAL de dentro da allowlist apontando para fora: a validação
+// decide pelo destino resolvido —Traversal léxico (../../../) não basta.
+func TestValidateCleanPathRealSymlinkEscape(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cache := filepath.Join(home, "Library", "Caches")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(home, "Documents", "secreto")
+	os.MkdirAll(outside, 0o755)
+	link := filepath.Join(cache, "ponteiro")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip("symlink indisponível")
+	}
+	if err := ValidateCleanPath(link); err == nil {
+		t.Fatal("symlink para fora da allowlist deve ser recusado")
+	}
+	// o alvo legítimo continua válido
+	if err := ValidateCleanPath(cache); err != nil {
+		t.Fatalf("cache legítimo recusado: %v", err)
+	}
+}
+
+// HomeDir injetado valida contra o home injetado, não o do processo.
+func TestValidateCleanPathInInjectedHome(t *testing.T) {
+	homeA := t.TempDir()
+	homeB := t.TempDir()
+	cacheA := filepath.Join(homeA, "Library", "Caches", "App")
+	os.MkdirAll(cacheA, 0o755)
+	if err := ValidateCleanPathIn(homeA, cacheA); err != nil {
+		t.Fatalf("sob home injetado deveria validar: %v", err)
+	}
+	if err := ValidateCleanPathIn(homeB, cacheA); err == nil {
+		t.Fatal("fora do home injetado deveria recusar")
 	}
 }

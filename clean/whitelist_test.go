@@ -107,7 +107,7 @@ func TestMalformedWhitelistFailsClosed(t *testing.T) {
 func TestMissingWhitelistIsEmpty(t *testing.T) {
 	newHome(t)
 	wl, err := LoadWhitelist()
-	if err != nil || len(wl) != 0 {
+	if err != nil || len(wl.Entries) != 0 {
 		t.Fatalf("expected empty whitelist, got %v (%v)", wl, err)
 	}
 }
@@ -120,7 +120,7 @@ func TestWhitelistComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wl) != 1 || wl[0] != "~/Library/Caches/Precious" {
+	if len(wl.Entries) != 1 || wl.Entries[0] != "~/Library/Caches/Precious" {
 		t.Fatalf("expected single entry, got %v", wl)
 	}
 }

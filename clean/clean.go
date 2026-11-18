@@ -117,9 +117,13 @@ func (o Options) expand(p string) string {
 func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanItem, error) {
 	wlPath := opts.WhitelistPath
 	if wlPath == "" {
-		wlPath = WhitelistPath()
+		if opts.HomeDir != "" {
+			wlPath = filepath.Join(opts.HomeDir, ".config", "tatu", "whitelist")
+		} else {
+			wlPath = WhitelistPath()
+		}
 	}
-	wl, err := loadWhitelistAt(wlPath)
+	wl, err := loadWhitelistAt(wlPath, opts.home())
 	if err != nil {
 		return nil, err
 	}
@@ -140,13 +144,22 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		e := scan.DirWithSkipsProgress(ctx, opts.expand(t.Path), claims[t.ID], func(running scan.Entry) {
-			if opts.OnProgress != nil {
-				opts.OnProgress(t.Label, running)
-			}
-		})
+		root := opts.expand(t.Path)
+		var e scan.Entry
 		if opts.OlderThan > 0 {
-			e = ageFiltered(opts.expand(t.Path), e, claims[t.ID], opts.OlderThan, opts.home())
+			// Com idade, mede SÓ os filhos elegíveis (um walk) — o walk
+			// completo do pai + refiltro era 2x o mesmo I/O.
+			e = measureEligibleChildren(root, claims[t.ID], opts.OlderThan, opts.home(), func(running scan.Entry) {
+				if opts.OnProgress != nil {
+					opts.OnProgress(t.Label, running)
+				}
+			})
+		} else {
+			e = scan.DirWithSkipsProgress(ctx, root, claims[t.ID], func(running scan.Entry) {
+				if opts.OnProgress != nil {
+					opts.OnProgress(t.Label, running)
+				}
+			})
 		}
 		item.Size, item.Files = e.Size, e.Files
 		item.ModTime = e.ModTime
@@ -156,16 +169,16 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 	return items, nil
 }
 
-// ageFiltered recalcula o tamanho do target contando apenas os filhos
-// diretos idle há mais de olderThan. Arquivos na raiz do target contam
-// pelo próprio mtime.
-func ageFiltered(root string, whole scan.Entry, claims []string, olderThan time.Duration, home string) scan.Entry {
+// measureEligibleChildren mede apenas os filhos diretos idle há mais de
+// olderThan (um walk só). Arquivos na raiz do target contam pelo próprio
+// mtime. onProgress recebe o acumulado por filho medido.
+func measureEligibleChildren(root string, claims []string, olderThan time.Duration, home string, onProgress func(scan.Entry)) scan.Entry {
 	cutoff := time.Now().Add(-olderThan)
 	skip := make(map[string]struct{}, len(claims))
 	for _, c := range claims {
 		skip[expandHome(home, c)] = struct{}{}
 	}
-	out := scan.Entry{Path: whole.Path, IsDir: true}
+	out := scan.Entry{Path: root, IsDir: true}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return out
@@ -176,11 +189,12 @@ func ageFiltered(root string, whole scan.Entry, claims []string, olderThan time.
 			continue
 		}
 		ce := scan.Dir(child)
-		if de.IsDir() && !ce.ModTime.Before(cutoff) {
-			continue // ativo demais: fica
-		}
-		if !de.IsDir() {
-			if info, err := de.Info(); err == nil && !info.ModTime().Before(cutoff) {
+		if de.IsDir() {
+			if !ce.ModTime.Before(cutoff) {
+				continue // ativo demais: fica
+			}
+		} else {
+			if info, ierr := de.Info(); ierr == nil && !info.ModTime().Before(cutoff) {
 				continue
 			}
 		}
@@ -188,6 +202,9 @@ func ageFiltered(root string, whole scan.Entry, claims []string, olderThan time.
 		out.Files += ce.Files
 		if ce.ModTime.After(out.ModTime) {
 			out.ModTime = ce.ModTime
+		}
+		if onProgress != nil {
+			onProgress(out)
 		}
 	}
 	return out
@@ -267,6 +284,12 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 		if err := ctx.Err(); err != nil {
 			return total, freed
 		}
+		// Revalidação no limite da ação: PlanItem é público e pode ser
+		// montado à mão; o funil decide, não o preview (ADR-014).
+		if verr := core.ValidateCleanPathIn(opts.home(), it.Target.Path); verr != nil {
+			logAppendIn(log, opts.home(), it.Target, 0, core.ModeSkipped, "refused: revalidação: "+verr.Error())
+			continue
+		}
 		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, opts.home())
 		if err != nil {
 			logAppend(log, it.Target, 0, core.ModeSkipped, err.Error())
@@ -293,7 +316,7 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 		if olderThan > 0 && !childEligible(filepath.Dir(root), root, olderThan) {
 			return 0, nil // ativo demais: fica
 		}
-		if _, err := core.MoveToTrash(root); err != nil {
+		if _, err := core.MoveToTrashIn(home, root); err != nil {
 			return 0, fmt.Errorf("trash: %w", err)
 		}
 		return whole.Size, nil
@@ -318,8 +341,10 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 			continue
 		}
 		ce := scan.Dir(child)
-		if err := os.RemoveAll(child); err != nil {
-			return freed, err // parcial: reporta o que liberou
+		// Funil único: RemoveAll só existe dentro de core, validado
+		// contra a allowlist no momento da deleção (ADR-014).
+		if err := core.RemoveCleanPathIn(home, child); err != nil {
+			return freed, fmt.Errorf("funil recusou %s: %w", child, err)
 		}
 		freed += ce.Size
 	}
@@ -327,13 +352,17 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 }
 
 func logAppend(log *core.OpLog, t Target, n int64, mode core.OpMode, reason string) {
+	logAppendIn(log, "", t, n, mode, reason)
+}
+
+func logAppendIn(log *core.OpLog, home string, t Target, n int64, mode core.OpMode, reason string) {
 	if log == nil {
 		return
 	}
 	log.Append(core.OpRecord{
 		Mode:   mode,
 		Action: actionFor(mode),
-		Path:   expand(t.Path),
+		Path:   expandHome(home, t.Path),
 		Bytes:  n,
 		Reason: reason,
 	})

@@ -19,7 +19,7 @@ Read before touching anything deletion-related:
 
 ## Non-negotiables
 
-1. Every deletion goes through `internal/core` (pathguard + trash + oplog).
+1. Every deletion goes through `core` (pathguard + trash + oplog).
    No direct `os.RemoveAll`/`os.Remove` on user paths outside the funnel.
    `core.PurgeRemove` is the funnel for project artifacts (outside
    AllowedCleanRoots by design — see ADR-011 for its own guards).

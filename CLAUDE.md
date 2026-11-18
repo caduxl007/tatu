@@ -13,7 +13,7 @@ you need to navigate the code; it does not restate those rules.
 ```sh
 make build                                   # bin/tatu, Version via git describe
 go test -race ./...                          # required before declaring done
-go test -race ./internal/clean -run TestWhitelist   # single package / test pattern
+go test -race ./clean -run TestWhitelist   # single package / test pattern
 go vet ./... && gofmt -l .                   # gofmt -l must print nothing
 ./bin/tatu clean --dry-run --json             # same smoke CI runs (dry-run only)
 ```
@@ -31,14 +31,14 @@ user-facing CLI messages are in Portuguese. Commit messages are in English
 ## Architecture
 
 Three deletion surfaces, each a plan → review → execute pipeline, all ending
-in `internal/core` and the JSONL oplog (`~/Library/Logs/tatu/operations.log`,
+in `core` and the JSONL oplog (`~/Library/Logs/tatu/operations.log`,
 read back by `tatu history`):
 
 | Surface | Package | Guard | Destination |
 |---|---|---|---|
-| `tatu clean` | `internal/clean` | `core.ValidateCleanPath` (allowlist `core.AllowedCleanRoots`) + user whitelist | permanent for rebuildable caches, `core.MoveToTrash` when `Target.Trash` |
-| `tatu purge` | `internal/purge` | age cutoff, nested `.git` / SSH key-material checks, configurable roots (ADR-011) | `core.PurgeRemove` (permanent, deliberately outside the allowlist) |
-| `tatu uninstall` | `internal/uninstall` | exact bundle ID / app name, app not running, bundle under `AppsRoots` (ADR-010) | always Trash; leftovers only with `--with-data` (`Plan.WithData`) |
+| `tatu clean` | `clean` | `core.ValidateCleanPath` (allowlist `core.AllowedCleanRoots`) + user whitelist | permanent for rebuildable caches, `core.MoveToTrash` when `Target.Trash` |
+| `tatu purge` | `purge` | age cutoff, nested `.git` / SSH key-material checks, configurable roots (ADR-011) | `core.PurgeRemove` (permanent, deliberately outside the allowlist) |
+| `tatu uninstall` | `uninstall` | exact bundle ID / app name, app not running, bundle under `AppsRoots` (ADR-010) | always Trash; leftovers only with `--with-data` (`Plan.WithData`) |
 
 Key cross-file invariants:
 
@@ -58,12 +58,12 @@ Key cross-file invariants:
 - `core.resolve` resolves symlinks via the nearest existing ancestor (ADR-007);
   allowlist comparisons are on resolved paths, and `core` honours `$HOME`, which
   is what makes `t.Setenv("HOME", t.TempDir())` tests hermetic.
-- `internal/scan` does size walks (with skip lists and progress callbacks) and a
+- `scan` does size walks (with skip lists and progress callbacks) and a
   deadline-bounded `Tree` returning `partial`/`complete` status (ADR-005); a
   partial result must never drive deletion.
-- `internal/status` is read-only metrics (disk, `vm_stat`, `sysctl`); `Watch`
+- `status` is read-only metrics (disk, `vm_stat`, `sysctl`); `Watch`
   emits NDJSON for `status --watch`.
-- `internal/ui` is TTY-only presentation (spinner, sizes); `--json` output paths
+- `ui` is TTY-only presentation (spinner, sizes); `--json` output paths
   must stay stable because the menu bar app parses them.
 
 `cmd/tatu/main.go` is a single-file subcommand dispatcher (`clean`, `scan`,
@@ -76,7 +76,7 @@ it shells out to the installed `tatu` binary and consumes its JSON.
 
 ## Where to look first
 
-- New cleanup target → `clean.DefaultTargets()`, `internal/clean/targets_test.go`
+- New cleanup target → `clean.DefaultTargets()`, `clean/targets_test.go`
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →

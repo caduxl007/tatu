@@ -63,10 +63,29 @@ enum Tatu {
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = Pipe()
-        guard try? proc.run(), proc.waitUntilExitWithTimeout() else { return nil }
+
+        // Lê o pipe em paralelo ANTES de esperar: se o stdout passar do
+        // buffer do pipe (~64KB), o processo bloqueia escrevendo enquanto
+        // esperamos — deadlock resolvido só no timeout de 30s.
+        var data = Data()
+        var readerDone = false
+        let reader = Thread {
+            data = pipe.fileHandleForReading.readDataToEndOfFile()
+            readerDone = true
+        }
+        reader.start()
+
+        guard try? proc.run(), proc.waitUntilExitWithTimeout() else {
+            proc.terminate()
+            return nil
+        }
         guard proc.terminationStatus == 0 else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return try? JSONDecoder().decode(T.self, from: data)
+        while !readerDone { Thread.sleep(forTimeInterval: 0.05) }
+
+        // O CLI emite snake_case (dry_run, total_freed, mount_point…)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try? decoder.decode(T.self, from: data)
     }
 }
 

@@ -219,7 +219,6 @@ terceiros).
 
 ## Pendentes (decidir antes de publicar/evoluir)
 
-- Licença final da lib (MIT vs Apache-2.0) — ver CHANGELOG v0.1.0.
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de
   deleção seletiva (ver ADR-008).
 - Helper privilegiado (SMAppService) para caches de sistema.

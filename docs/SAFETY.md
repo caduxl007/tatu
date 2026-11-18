@@ -4,7 +4,7 @@ Este documento é o contrato que todo código deste repo deve respeitar.
 Ele condensa lições de incidentes documentados de cleaners anteriores.
 Mudanças aqui exigem PR.
 
-## As 10 regras
+## As 11 regras
 
 1. **Preview antes de tudo.** Nenhuma limpeza real executa sem que o usuário
    tenha como ver exatamente o que será afetado. O CLI exige `--yes` ou
@@ -59,7 +59,7 @@ Mudanças aqui exigem PR.
 | 2. Validação | Allowlist de raízes + symlinks resolvidos | `core.ValidateCleanPath` |
 | 3. Execução | Funil único com Trash/oplog/dry-run | `clean.Execute` → `core` |
 | 4. UX | `--dry-run` default mental, `--yes` obrigatório | `cmd/tatu` |
-| 5. Testes | Pathguard + refusal travados em teste | `internal/core/*_test.go` |
+| 5. Testes | Pathguard + refusal travados em teste | `core/*_test.go` |
 
 ## Reportar vulnerabilidade
 

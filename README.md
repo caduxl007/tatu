@@ -53,10 +53,10 @@ whitelist fail-closed** (ADR-014).
 
 ```
 cmd/tatu/            CLI: clean, scan, status, history (com --json estável)
-internal/core/      Segurança: pathguard, trash, operations.log
-internal/scan/      Scanner concorrente com deadline e status partial/complete
-internal/clean/     Targets de limpeza + plano revisável (dry-run)
-internal/status/    Métricas read-only (disco, memória)
+core/      Segurança: pathguard, trash, operations.log
+scan/      Scanner concorrente com deadline e status partial/complete
+clean/     Targets de limpeza + plano revisável (dry-run)
+status/    Métricas read-only (disco, memória)
 app/CleanBar/       App SwiftUI de menu bar (consome o CLI via JSON)
 ```
 

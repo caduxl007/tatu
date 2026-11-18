@@ -5,6 +5,31 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 
 ## [Unreleased]
 
+### Fixed
+- Picker interativo: q/Esc/Ctrl-C/Ctrl-D agora ABORTAM de verdade — antes
+  confirmavam a seleção marcada (risco de desinstalação não intencionada).
+- `--older-than 30d`/`2w` falhava no parse (flag.Duration não aceita `d`):
+  flag própria com dias/semanas, sem overflow de multiplicação.
+- App de menu bar: decoder JSON com convertFromSnakeCase (dry_run etc.
+  nunca decodavam) e leitura do pipe antes do wait (deadlock >64KB).
+- Funil fechado para uso como lib: `clean.Execute` revalida cada item
+  contra a allowlist no limite da ação; deleção de filhos passou para
+  `core.RemoveCleanPathIn`; `core.PurgeRemove` recusa caminho
+  vazio/raiz/protegido.
+- `Options.HomeDir` propagado de ponta a ponta (whitelist, pathguard,
+  Lixeira, oplog) — antes só expandia os targets.
+- Confirmação do clean agora acontece DEPOIS do plano (usuário vê os
+  totais; whitelist validada antes do gate).
+- `purge --json`: `dry_run` voltou a ser bool (era string).
+- Memória: page size lido do cabeçalho do vm_stat (Intel 4KB não é mais
+  multiplicado por 4x); coletores usam CommandContext.
+- PlanMultiOfApps: cópias duplicadas preferem a que não está rodando;
+  bundle ausente vira plano recusado visível (não skip mudo).
+- Proteções do purge: .git como arquivo (worktree/submodule) conta como
+  repo; chaves verificadas também no subnível imediato.
+- `--older-than` no clean mede em um walk só (antes: walk completo +
+  refiltro = I/O dobrado); FindOrphans usa o inventário paralelo.
+
 ### Added
 - Lib pública: pacotes `internal/*` movidos para layout importável
   (`github.com/cadu/tatu/{core,clean,scan,status,uninstall,purge,ui}`),
@@ -94,11 +119,6 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   mais próximo): sem isso, targets ainda não criados sob `/var` ficavam fora
   do prefixo `/private/var` no macOS e eram recusados indevidamente.
 
-### Planejado
-- Whitelist de usuário (`~/.config/tatu/whitelist`)
-- Targets por app (Safari, Chrome, Xcode DerivedData, simctl)
-- `status --watch` (NDJSON) para o menu bar
-- `uninstall` com leftover detection via bundle ID
 
 ## [0.1.0] - 2026-11-13
 

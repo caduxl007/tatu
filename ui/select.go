@@ -91,7 +91,7 @@ func Select(w *os.File, title string, items []SelectItem) (*SelectResults, error
 		if handleSelectKey(state, buf[:n]) {
 			rows, _ := termSize(tty)
 			renderSelect(w, state, rows)
-			return selectResultsOf(state, false), nil
+			return selectResultsOf(state, state.aborted), nil
 		}
 	}
 }
@@ -103,6 +103,7 @@ type selectState struct {
 	cursor  int
 	query   string
 	search  bool // digitando busca
+	aborted bool // q/Esc/Ctrl-C/Ctrl-D: cancela, NÃO confirma
 }
 
 // visible devolve os índices filtrados pela busca corrente.
@@ -133,6 +134,8 @@ func selectResultsOf(s *selectState, aborted bool) *SelectResults {
 }
 
 // handleSelectKey processa uma tecla; retorna true quando é para sair.
+// SAIR tem dois significados: enter CONFIRMA (aborted=false), q/Esc/
+// Ctrl-C/Ctrl-D ABORTA (aborted=true) — o caller decide por s.aborted.
 func handleSelectKey(s *selectState, key []byte) bool {
 	vis := s.visible()
 	if s.search {
@@ -160,7 +163,7 @@ func handleSelectKey(s *selectState, key []byte) bool {
 		}
 	case len(key) == 1:
 		switch key[0] {
-		case 13: // enter
+		case 13: // enter: confirma a seleção corrente
 			return true
 		case ' ':
 			if len(vis) > 0 {
@@ -182,7 +185,8 @@ func handleSelectKey(s *selectState, key []byte) bool {
 		case '/':
 			s.search = true
 			s.query = ""
-		case 'q', 27, 3, 4: // q, esc, Ctrl-C, Ctrl-D
+		case 'q', 27, 3, 4: // q, esc, Ctrl-C, Ctrl-D: ABORTA
+			s.aborted = true
 			return true
 		case 9: // tab alterna
 			if len(vis) > 0 {

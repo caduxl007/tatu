@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Fixed
+- Lixeira: itens com o mesmo nome movidos no mesmo milissegundo (leftovers
+  `Caches/<id>`, `WebKit/<id>`, `Containers/<id>`…) colidiam no nome com
+  timestamp — o uninstall `--with-data` parava no meio com "file exists"
+  e arquivos SOBRESCREVIAM o item anterior já na Lixeira. Agora o nome é
+  reservado atomicamente e nunca sobrescreve.
 - Picker interativo: q/Esc/Ctrl-C/Ctrl-D agora ABORTAM de verdade — antes
   confirmavam a seleção marcada (risco de desinstalação não intencionada).
 - `--older-than 30d`/`2w` falhava no parse (flag.Duration não aceita `d`):

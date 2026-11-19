@@ -35,6 +35,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- `clean`: o oplog registrava os targets como `/Library/Caches/…` (sem o
+  home) — `tatu history` mostrava caminhos errados desde o início. Com
+  `Options.HomeDir`, o plano validava contra o `$HOME` do processo e a
+  execução contra o home injetado (preview ≠ ação); agora plano, execução
+  e oplog usam o mesmo home.
 - Lixeira: itens com o mesmo nome movidos no mesmo milissegundo (leftovers
   `Caches/<id>`, `WebKit/<id>`, `Containers/<id>`…) colidiam no nome com
   timestamp — o uninstall `--with-data` parava no meio com "file exists"

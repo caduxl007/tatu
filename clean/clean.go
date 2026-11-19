@@ -131,7 +131,7 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 	items := make([]PlanItem, 0, len(targets))
 	for _, t := range targets {
 		item := PlanItem{Target: t}
-		if err := core.ValidateCleanPath(t.Path); err != nil {
+		if err := core.ValidateCleanPathIn(opts.home(), t.Path); err != nil {
 			item.Error = "refused: " + err.Error()
 			items = append(items, item)
 			continue
@@ -266,18 +266,19 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 	}
 	claims := nestedTargets(targets, opts.home())
 
+	home := opts.home()
 	freed := map[string]int64{}
 	var total int64
 	for _, it := range items {
 		switch {
 		case it.Error != "":
-			logAppend(log, it.Target, 0, core.ModeSkipped, "refused: "+it.Error)
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: "+it.Error)
 			continue
 		case it.Whitelisted:
-			logAppend(log, it.Target, 0, core.ModeSkipped, "whitelist")
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "whitelist")
 			continue
 		case dryRun:
-			logAppend(log, it.Target, 0, core.ModeDryRun, "")
+			logAppendIn(log, home, it.Target, 0, core.ModeDryRun, "")
 			total += it.Size
 			continue
 		}
@@ -286,20 +287,20 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 		}
 		// Revalidação no limite da ação: PlanItem é público e pode ser
 		// montado à mão; o funil decide, não o preview (ADR-014).
-		if verr := core.ValidateCleanPathIn(opts.home(), it.Target.Path); verr != nil {
-			logAppendIn(log, opts.home(), it.Target, 0, core.ModeSkipped, "refused: revalidação: "+verr.Error())
+		if verr := core.ValidateCleanPathIn(home, it.Target.Path); verr != nil {
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidação: "+verr.Error())
 			continue
 		}
-		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, opts.home())
+		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, home)
 		if err != nil {
-			logAppend(log, it.Target, 0, core.ModeSkipped, err.Error())
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, err.Error())
 			continue
 		}
 		mode := core.ModePermanent
 		if it.Target.Trash {
 			mode = core.ModeTrash
 		}
-		logAppend(log, it.Target, n, mode, "")
+		logAppendIn(log, home, it.Target, n, mode, "")
 		freed[it.Target.ID] = n
 		total += n
 	}
@@ -351,10 +352,8 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 	return freed, nil
 }
 
-func logAppend(log *core.OpLog, t Target, n int64, mode core.OpMode, reason string) {
-	logAppendIn(log, "", t, n, mode, reason)
-}
-
+// logAppendIn registra contra o home efetivo (o injetado ou o do
+// processo). Com home "" o ~ virava "/Library/…" no oplog.
 func logAppendIn(log *core.OpLog, home string, t Target, n int64, mode core.OpMode, reason string) {
 	if log == nil {
 		return

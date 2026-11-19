@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,5 +50,18 @@ func TestPlanTotal(t *testing.T) {
 	}
 	if got := planTotal(items); got != 100 {
 		t.Fatalf("planTotal = %d, want 100", got)
+	}
+}
+
+// Em pipe/buffer, usageTo não emite escapes ANSI do mascote.
+func TestUsagePlainWhenPiped(t *testing.T) {
+	var buf bytes.Buffer
+	usageTo(&buf)
+	out := buf.String()
+	if strings.Contains(out, "\033[") {
+		t.Fatalf("usageTo leaked ANSI escapes on non-TTY: %q", out)
+	}
+	if !strings.Contains(out, "Usage:") {
+		t.Fatalf("expected Usage section, got %q", out)
 	}
 }

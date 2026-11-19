@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
@@ -47,7 +48,13 @@ func main() {
 	case "purge":
 		err = cmdPurge(os.Args[2:])
 	case "version":
-		fmt.Println(Version)
+		if ui.IsTTY(os.Stdout) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
+			ui.Banner(os.Stdout, Version)
+		} else {
+			fmt.Println(Version)
+		}
+	case "help", "-h", "--help":
+		usageTo(os.Stdout)
 	default:
 		usage()
 		os.Exit(2)
@@ -62,8 +69,12 @@ func main() {
 var Version = "dev"
 
 func usage() {
-	fmt.Fprint(os.Stderr, `tatu — limpeza segura para macOS
+	usageTo(os.Stderr)
+}
 
+func usageTo(w io.Writer) {
+	ui.Banner(w, Version)
+	fmt.Fprint(w, `
 Usage:
   tatu clean [--dry-run] [--yes] [--json]  Limpeza. Real exige --yes ou confirmação; SEMPRE revise o --dry-run antes
   tatu scan <path> [--json]                Mede um diretório (deadline 30s)

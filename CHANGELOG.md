@@ -5,6 +5,13 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 
 ## [Unreleased]
 
+### Security
+- `uninstall`: bundle ID ou nome de app hostil (`../../Documents`, `..`,
+  vazio) virava caminho de leftover — `--with-data` podia mandar
+  `~/Documents` ou `~/Library` inteiros para a Lixeira. Agora esses apps
+  são recusados com causa, e `Execute` revalida bundle e cada leftover
+  contra a evidência exata antes de mover qualquer coisa (ADR-015).
+
 ### Fixed
 - Lixeira: itens com o mesmo nome movidos no mesmo milissegundo (leftovers
   `Caches/<id>`, `WebKit/<id>`, `Containers/<id>`…) colidiam no nome com

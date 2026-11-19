@@ -4,7 +4,7 @@ Este documento é o contrato que todo código deste repo deve respeitar.
 Ele condensa lições de incidentes documentados de cleaners anteriores.
 Mudanças aqui exigem PR.
 
-## As 11 regras
+## As 12 regras
 
 1. **Preview antes de tudo.** Nenhuma limpeza real executa sem que o usuário
    tenha como ver exatamente o que será afetado. O CLI exige `--yes` ou
@@ -50,6 +50,12 @@ Mudanças aqui exigem PR.
     está malformado, a limpeza **para** — o carregamento vive dentro de
     `clean.Plan`, então nenhum consumidor (CLI, app) burla: nunca se roda
     "sem a whitelist".
+
+12. **Dado externo nunca vira caminho sem validação de componente.**
+    Bundle ID, nome de app, nome vindo de Info.plist ou de qualquer arquivo
+    que um terceiro controla só entra num caminho como UM componente
+    (não vazio, sem `/`, sem `.`/`..`). E o limite da ação revalida o
+    caminho final — o plano pode ter sido montado à mão (ADR-015).
 
 ## Camadas de defesa
 

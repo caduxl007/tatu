@@ -211,10 +211,38 @@ type candidate struct {
 	byBundle bool // true = casa com bundle ID; senão casa com nome do app
 }
 
+// safeComponent: bundle ID e nome do app vêm de dados do PRÓPRIO app
+// (Info.plist, nome do arquivo .app) e viram nome de arquivo nas raízes
+// de leftovers. Precisam ser exatamente UM componente de caminho — sem
+// "/", sem "." / "..", não vazio — senão "../../Documents" vira
+// ~/Documents (ADR-015).
+func safeComponent(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00")
+}
+
+// candidatesFor devolve os leftovers que existem no disco.
 func candidatesFor(app App) []Leftover {
+	var out []Leftover
+	for _, c := range candidatePaths(app) {
+		if _, err := os.Stat(c.Path); err != nil {
+			continue
+		}
+		c.Size = scan.Dir(c.Path).Size
+		out = append(out, c)
+	}
+	return out
+}
+
+// candidatePaths são TODOS os caminhos de leftover que a evidência exata
+// do app permite (existindo ou não). É a mesma fonte para o plano e para a
+// revalidação no Execute. Bundle ID ou nome inseguro → nenhum candidato.
+func candidatePaths(app App) []Leftover {
 	home := expand("~")
 	name := app.Name
 	id := app.BundleID
+	if !safeComponent(name) || !safeComponent(id) {
+		return nil
+	}
 	cands := []candidate{
 		{dir: "Library/Application Support", suffix: name, kind: LeftoverData},
 		{dir: "Library/Application Support", suffix: id, kind: LeftoverData, byBundle: true},
@@ -228,18 +256,13 @@ func candidatesFor(app App) []Leftover {
 	}
 	var out []Leftover
 	for _, c := range cands {
-		p := filepath.Join(home, c.dir, c.suffix)
-		if _, err := os.Stat(p); err != nil {
-			continue
-		}
 		ev := "app-name"
 		if c.byBundle {
 			ev = "bundle-id"
 		}
 		out = append(out, Leftover{
-			Path:     p,
+			Path:     filepath.Join(home, c.dir, c.suffix),
 			Kind:     c.kind,
-			Size:     scan.Dir(p).Size,
 			Evidence: ev,
 		})
 	}
@@ -275,28 +298,65 @@ func planForApp(a App, withData bool) *Plan {
 	if !strings.HasSuffix(a.Path, ".app") || !underAppsRoot(a.Path) {
 		p.Refusal = "bundle fora das raízes de apps conhecidas"
 	}
+	if !safeComponent(a.BundleID) || !safeComponent(a.Name) {
+		p.Refusal = fmt.Sprintf("bundle ID %q ou nome %q não é um nome de arquivo seguro (vazio, \"..\" ou com \"/\") — remova o app manualmente pelo Finder", a.BundleID, a.Name)
+	}
 	p.Leftovers = candidatesFor(a)
 	return p
 }
 
+// underAppsRoot: o bundle é filho DIRETO de uma raiz de apps (o mesmo
+// formato que ListApps produz), em caminho já limpo (sem ".." no meio).
 func underAppsRoot(path string) bool {
+	if path != filepath.Clean(path) {
+		return false
+	}
 	for _, root := range AppsRoots {
-		r := expand(root)
-		if path == r || strings.HasPrefix(path, r+string(filepath.Separator)) {
+		if filepath.Dir(path) == expand(root) {
 			return true
 		}
 	}
 	return false
 }
 
+// validateForExecute revalida o plano no limite da ação: Plan é público
+// (lib) e pode ser montado à mão — o funil decide, não quem montou
+// (ADR-014/015). Bundle = filho direto de AppsRoots; cada leftover = um
+// dos caminhos de evidência exata do próprio app. Recusa antes de mover
+// qualquer coisa.
+func validateForExecute(p *Plan) error {
+	if !strings.HasSuffix(p.App.Path, ".app") || !underAppsRoot(p.App.Path) {
+		return fmt.Errorf("bundle %q fora das raízes de apps conhecidas", p.App.Path)
+	}
+	if !p.WithData {
+		return nil
+	}
+	allowed := map[string]bool{}
+	for _, c := range candidatePaths(p.App) {
+		allowed[c.Path] = true
+	}
+	for _, lo := range p.Leftovers {
+		if !allowed[lo.Path] {
+			return fmt.Errorf("leftover %q não é evidência exata de %q", lo.Path, p.App.BundleID)
+		}
+	}
+	return nil
+}
+
 // Execute move o bundle e (se WithData) os leftovers para a Lixeira.
 // Tudo reversível; toda ação logada.
 func Execute(p *Plan, dryRun bool, log *core.OpLog) (int64, error) {
-	if p.Refusal != "" {
-		if log != nil {
-			log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: p.App.Path, Reason: "refused: " + p.Refusal})
+	refusal := p.Refusal
+	if refusal == "" {
+		if err := validateForExecute(p); err != nil {
+			refusal = "revalidação: " + err.Error()
 		}
-		return 0, fmt.Errorf("uninstall recusado: %s", p.Refusal)
+	}
+	if refusal != "" {
+		if log != nil {
+			log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: p.App.Path, Reason: "refused: " + refusal})
+		}
+		return 0, fmt.Errorf("uninstall recusado: %s", refusal)
 	}
 	var total int64
 	if dryRun {

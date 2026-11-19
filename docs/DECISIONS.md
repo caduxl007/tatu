@@ -217,6 +217,45 @@ terceiros).
 5. v0.x = API instável; primeiro corte estável v1.0.0 com SemVer estrito
    por tags de módulo.
 
+## ADR-015 — Incidente: path traversal em leftovers do uninstall (2026-11-19)
+
+**Falha:** bundle ID (`CFBundleIdentifier` do Info.plist) e nome do app
+(nome do arquivo `.app`) — dados controlados por QUEM FEZ o app — viravam
+nome de arquivo via `filepath.Join(home, "Library/<raiz>", <id|nome>)` sem
+validação. `Join` limpa `..`: um bundle ID `../../Documents` fazia
+`tatu uninstall --with-data` mandar **~/Documents inteiro para a Lixeira**;
+um bundle chamado `...app` (nome `..`) apontava para `~/Library`; `.app`
+(nome vazio) para `Application Support`/`Caches`/`Logs` inteiros.
+Reproduzido em teste hermético antes da correção. Reversível (Lixeira),
+mas o matching "exato" do ADR-010 era exato só para entradas bem-formadas.
+
+**Camada que deveria ter pego:** o funil. `uninstall.Execute` confiava no
+`Plan` recebido — ao contrário do `clean.Execute` (ADR-014), não
+revalidava nada no limite da ação, e `core.MoveToTrash` não valida
+caminho (o bundle vive fora de `AllowedCleanRoots`).
+
+**Decisões:**
+1. **Dado do app nunca vira caminho sem ser UM componente.** Bundle ID e
+   nome precisam ser não-vazios, diferentes de `.`/`..` e sem `/` nem NUL
+   (`safeComponent`). Inseguro → plano recusado com causa e próxima ação
+   (remover pelo Finder) e nenhum leftover candidato. Recusar o app
+   inteiro (e não só os dados) é o lado fail-closed: o bundle de um app
+   com metadados hostis não merece o fluxo automático.
+2. **Revalidação no limite da ação** (`validateForExecute`), antes de
+   mover qualquer coisa: o bundle é filho direto de `AppsRoots` em caminho
+   limpo, e cada leftover pertence ao conjunto de evidência exata do
+   próprio app (`candidatePaths`, a MESMA fonte do plano). `Plan` montado à
+   mão por um embutidor não escapa.
+3. Regra 12 no `docs/SAFETY.md`.
+
+**Testes que travam:** `uninstall/traversal_test.go` — bundle IDs e nomes
+hostis recusados com `~/Documents` intacto; leftover e app path forjados
+recusados por `Execute` sem mover nem o bundle.
+
+**Fora deste ADR (pendente):** `Execute` ainda não re-checa se o app
+passou a rodar entre o plano e a confirmação; `ExecuteOrphans` e
+`core.PurgeRemove` também confiam no que recebem.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

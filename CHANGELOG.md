@@ -42,6 +42,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- App de menu bar: procurava `/usr/local/bin/tatu` primeiro, mas os
+  instaladores escrevem em `~/.local/bin` — um binário antigo esquecido
+  em `/usr/local/bin` vencia para sempre. Agora usa o instalado mais
+  recente (`TATU_BIN` continua tendo prioridade).
 - `clean`: target com `Trash: true` movia a raiz inteira para a Lixeira —
   levando subtrees de targets mais específicos (com regras próprias) e
   ignorando `--older-than` por filho (o preview previa X, a ação liberava

@@ -31,17 +31,40 @@ struct StatusSnapshotDTO: Decodable {
 // MARK: - Serviço: executa o binário tatu e decodifica JSON
 
 enum Tatu {
-    /// Caminho do binário: variável de ambiente TATU_BIN (dev), senão os
-    /// locais padrão de instalação.
+    /// Caminho do binário instalado (ver resolveBinary).
     static var binaryPath: String {
-        if let env = ProcessInfo.processInfo.environment["TATU_BIN"], !env.isEmpty { return env }
+        let fm = FileManager.default
+        return resolveBinary(
+            env: ProcessInfo.processInfo.environment,
+            home: NSHomeDirectory(),
+            isExecutable: { fm.isExecutableFile(atPath: $0) },
+            modificationDate: { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
+        )
+    }
+
+    /// TATU_BIN (dev) vence. Senão, entre os binários instalados, o mais
+    /// RECENTE: reinstalar em qualquer local passa a valer, e um binário
+    /// antigo esquecido em /usr/local/bin não sombreia o que os instaladores
+    /// (make install, install.sh) escrevem em ~/.local/bin. Empate segue a
+    /// ordem dos instaladores; nada instalado aponta para ~/.local/bin.
+    static func resolveBinary(
+        env: [String: String],
+        home: String,
+        isExecutable: (String) -> Bool,
+        modificationDate: (String) -> Date?
+    ) -> String {
+        if let override = env["TATU_BIN"], !override.isEmpty { return override }
         let candidates = [
-            "/usr/local/bin/tatu",
-            "\(NSHomeDirectory())/.local/bin/tatu",
-            "/opt/homebrew/bin/tatu"
+            "\(home)/.local/bin/tatu",
+            "/opt/homebrew/bin/tatu",
+            "/usr/local/bin/tatu"
         ]
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-            ?? "/usr/local/bin/tatu"
+        var best: (path: String, date: Date)?
+        for path in candidates where isExecutable(path) {
+            let date = modificationDate(path) ?? .distantPast
+            if best == nil || date > best!.date { best = (path, date) }
+        }
+        return best?.path ?? candidates[0]
     }
 
     static var isInstalled: Bool {

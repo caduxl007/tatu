@@ -73,8 +73,9 @@ to the packages above, including the `--yes` / typed-confirmation gate.
 `app/TatuBar/` is a SwiftUI menu bar app built as a Swift package (no Xcode
 project; `app/build-app.sh`, see `app/README.md`). It never deletes anything
 itself — `TatuService.swift` shells out to the installed `tatu` binary
-(`$TATU_BIN`, else `/usr/local/bin`, `~/.local/bin`, `/opt/homebrew/bin`, in
-that order) and consumes its JSON.
+(`$TATU_BIN`, else the most recently modified of `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin` — `Tatu.resolveBinary`) and consumes
+its JSON. Tests: `cd app/TatuBar && swift test`.
 
 ## Where to look first
 

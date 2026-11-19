@@ -12,6 +12,9 @@ open app/TatuBar/app/TatuBar.app
 ```
 
 Em dev, aponte o binário do repo sem instalar: `TATU_BIN=$PWD/bin/tatu`.
+Sem `TATU_BIN`, o app usa o binário instalado mais recente entre
+`~/.local/bin`, `/opt/homebrew/bin` e `/usr/local/bin` — reinstalar em
+qualquer um deles passa a valer. Testes: `swift test` em `app/TatuBar`.
 
 ## Contrato com o CLI
 

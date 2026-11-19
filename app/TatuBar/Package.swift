@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "TatuBar",
             path: "Sources/TatuBar"
+        ),
+        .testTarget(
+            name: "TatuBarTests",
+            dependencies: ["TatuBar"],
+            path: "Tests/TatuBarTests"
         )
     ]
 )

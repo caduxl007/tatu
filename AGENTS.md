@@ -46,7 +46,7 @@ make vet              # go vet
 make test             # go test ./...
 go test -race ./...   # run this before declaring work done
 gofmt -w .            # formatting; gofmt -l . must print nothing
-make install          # installs to /usr/local/bin/tatu
+make install          # installs to ~/.local/bin/tatu (PREFIX=… to change)
 ```
 
 Verification standard: `gofmt -l .` empty, `go vet ./...` clean,

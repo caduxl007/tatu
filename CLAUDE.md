@@ -70,9 +70,11 @@ Key cross-file invariants:
 `status`, `history`, `whitelist`, `uninstall`, `purge`, `version`) wiring flags
 to the packages above, including the `--yes` / typed-confirmation gate.
 
-`app/CleanBar/CleanBarApp.swift` is a SwiftUI menu bar app with no Xcode
-project checked in (see `app/README.md`). It never deletes anything itself —
-it shells out to the installed `tatu` binary and consumes its JSON.
+`app/TatuBar/` is a SwiftUI menu bar app built as a Swift package (no Xcode
+project; `app/build-app.sh`, see `app/README.md`). It never deletes anything
+itself — `TatuService.swift` shells out to the installed `tatu` binary
+(`$TATU_BIN`, else `/usr/local/bin`, `~/.local/bin`, `/opt/homebrew/bin`, in
+that order) and consumes its JSON.
 
 ## Where to look first
 
@@ -80,4 +82,4 @@ it shells out to the installed `tatu` binary and consumes its JSON.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…012, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…016, plus a "Pendentes" list of open decisions).

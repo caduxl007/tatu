@@ -35,6 +35,12 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- `clean`: target com `Trash: true` movia a raiz inteira para a Lixeira —
+  levando subtrees de targets mais específicos (com regras próprias) e
+  ignorando `--older-than` por filho (o preview previa X, a ação liberava
+  0 ou tudo). Agora manda para a Lixeira os filhos elegíveis, um a um,
+  pelo funil (`core.TrashCleanPathIn`), e preserva o diretório — igual ao
+  modo permanente. Nenhum target padrão usa `Trash` hoje.
 - `clean`: o oplog registrava os targets como `/Library/Caches/…` (sem o
   home) — `tatu history` mostrava caminhos errados desde o início. Com
   `Options.HomeDir`, o plano validava contra o `$HOME` do processo e a

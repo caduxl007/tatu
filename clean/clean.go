@@ -307,23 +307,17 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 	return total, freed
 }
 
+// cleanTarget apaga (ou manda para a Lixeira, com Trash) o conteúdo
+// elegível, preservando o diretório, os subtrees reivindicados e (com
+// OlderThan) os filhos ativos demais. Os dois modos usam o MESMO laço e
+// o mesmo predicado do plano: Trash não move a raiz inteira (levaria
+// subtrees de outros targets e ignoraria a idade por filho).
 func cleanTarget(t Target, claims []string, olderThan time.Duration, home string) (int64, error) {
 	root := expandHome(home, t.Path)
 	whole := scan.DirWithSkips(root, claims)
 	if whole.Size == 0 {
 		return 0, nil
 	}
-	if t.Trash {
-		if olderThan > 0 && !childEligible(filepath.Dir(root), root, olderThan) {
-			return 0, nil // ativo demais: fica
-		}
-		if _, err := core.MoveToTrashIn(home, root); err != nil {
-			return 0, fmt.Errorf("trash: %w", err)
-		}
-		return whole.Size, nil
-	}
-	// Apaga o conteúdo elegível, preserva o diretório, os subtrees
-	// reivindicados e (com OlderThan) os filhos ativos demais.
 	skip := make(map[string]struct{}, len(claims))
 	for _, c := range claims {
 		skip[c] = struct{}{}
@@ -342,9 +336,13 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 			continue
 		}
 		ce := scan.Dir(child)
-		// Funil único: RemoveAll só existe dentro de core, validado
-		// contra a allowlist no momento da deleção (ADR-014).
-		if err := core.RemoveCleanPathIn(home, child); err != nil {
+		// Funil único: RemoveAll/Lixeira só existem dentro de core,
+		// validados contra a allowlist no momento da ação (ADR-014).
+		if t.Trash {
+			if _, err := core.TrashCleanPathIn(home, child); err != nil {
+				return freed, fmt.Errorf("trash: funil recusou %s: %w", child, err)
+			}
+		} else if err := core.RemoveCleanPathIn(home, child); err != nil {
 			return freed, fmt.Errorf("funil recusou %s: %w", child, err)
 		}
 		freed += ce.Size

@@ -126,8 +126,11 @@ func TestExecuteTrashTarget(t *testing.T) {
 	if total != 1024 {
 		t.Fatalf("total = %d, want 1024", total)
 	}
-	mustNotExist(t, filepath.Join(home, "Library/Caches/Trashed"))
-	mustExist(t, filepath.Join(trashPath, "Trashed")) // recuperável
+	// conteúdo vai para a Lixeira (recuperável); o diretório do cache fica,
+	// igual ao modo permanente
+	mustExist(t, filepath.Join(home, "Library/Caches/Trashed"))
+	mustNotExist(t, filepath.Join(home, "Library/Caches/Trashed/payload.bin"))
+	mustExist(t, filepath.Join(trashPath, "payload.bin"))
 
 	recs, _ := log.Read()
 	if len(recs) == 0 || recs[0].Mode != core.ModeTrash {

@@ -126,6 +126,16 @@ func RemoveCleanPathIn(homeOpt, path string) error {
 	return os.RemoveAll(path)
 }
 
+// TrashCleanPathIn move um filho de target de limpeza para a Lixeira
+// DEPOIS de revalidar contra a allowlist — o par de RemoveCleanPathIn
+// para targets com Trash: true.
+func TrashCleanPathIn(homeOpt, path string) (string, error) {
+	if err := ValidateCleanPathIn(homeOpt, path); err != nil {
+		return "", err
+	}
+	return MoveToTrashIn(homeOpt, path)
+}
+
 // RemoveCleanPath é RemoveCleanPathIn contra o $HOME do processo.
 func RemoveCleanPath(path string) error {
 	return RemoveCleanPathIn("", path)

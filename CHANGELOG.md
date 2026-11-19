@@ -31,6 +31,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   refiltro = I/O dobrado); FindOrphans usa o inventário paralelo.
 
 ### Added
+- Mascote oficial em pixel art (`assets/mascot.svg` vetorial `crispEdges` sem
+  blur + `assets/mascot.png` 640×640 transparente) aplicado no `README.md`, e
+  versão mini em half-blocks ANSI TrueColor para o terminal (`ui.Mascot`,
+  `ui.Banner`, `tatu version` e `tatu help`). TTY-only e respeita `NO_COLOR`:
+  pipes e scripts continuam recebendo texto puro.
 - Lib pública: pacotes `internal/*` movidos para layout importável
   (`github.com/cadu/tatu/{core,clean,scan,status,uninstall,purge,ui}`),
   com API de embutidor — `context.Context` em operações longas (parcial

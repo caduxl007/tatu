@@ -1,3 +1,5 @@
+<img align="right" src="assets/mascot.svg" width="168" alt="Mascote pixel art do tatu">
+
 # tatu
 
 Lib Go de limpeza segura do macOS + CLI (`tatu`) + app de menu bar.
@@ -52,12 +54,16 @@ whitelist fail-closed** (ADR-014).
 ## Estrutura
 
 ```
+assets/              Mascote oficial em pixel art (SVG crispEdges + PNG transparente)
 cmd/tatu/            CLI: clean, scan, status, history (com --json estável)
-core/      Segurança: pathguard, trash, operations.log
-scan/      Scanner concorrente com deadline e status partial/complete
-clean/     Targets de limpeza + plano revisável (dry-run)
-status/    Métricas read-only (disco, memória)
-app/CleanBar/       App SwiftUI de menu bar (consome o CLI via JSON)
+core/                Segurança: pathguard, trash, operations.log
+scan/                Scanner concorrente com deadline e status partial/complete
+clean/               Targets de limpeza + plano revisável (dry-run)
+purge/               Artifacts rebuildáveis de projetos com proteções
+uninstall/           Desinstalação de apps + leftovers com evidência exata
+status/              Métricas read-only (disco, memória)
+ui/                  Terminal TTY-aware (spinner, picker, mascote ANSI)
+app/CleanBar/        App SwiftUI de menu bar (consome o CLI via JSON)
 ```
 
 ## Princípios de segurança

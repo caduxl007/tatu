@@ -10,6 +10,10 @@ struct TatuBarApp: App {
                 .frame(width: 360)
         } label: {
             Image(nsImage: TatuIcon.menuBar) // tatu em template: adapta ao tema
+                .resizable()
+                .interpolation(.none)
+                .scaledToFit()
+                .frame(height: 16) // barra de menus tem ~22pt de altura
         }
         .menuBarExtraStyle(.window)
     }

@@ -1,9 +1,9 @@
 import AppKit
 
 // Mascote pixel art do tatu — MESMA grade e paleta do ui/mascot.go,
-// portadas para renderizar como NSImage:
-//   - menuBar: silhueta template (isTemplate) — adapta ao tema claro/escuro
-//   - colorful: sprite colorido para dentro da janela
+// portadas para renderizar como NSImage via CGContext (buffer RGBA direto;
+// NSBitmapImageRep.setColor com colorspace mal-formado não pinta nada —
+// foi o bug do ícone invisível).
 enum TatuIcon {
     static let grid = [
         ".............AA...BB....",
@@ -26,56 +26,71 @@ enum TatuIcon {
         ".JEDE..AAAAA.BBB........",
     ]
 
-    static let palette: [Character: NSColor] = [
-        "A": NSColor(red: 236/255, green: 183/255, blue: 115/255, alpha: 1),
-        "B": NSColor(red: 201/255, green: 145/255, blue: 89/255, alpha: 1),
-        "J": NSColor(red: 158/255, green: 110/255, blue: 72/255, alpha: 1),
-        "C": NSColor(red: 204/255, green: 102/255, blue: 62/255, alpha: 1),
-        "I": NSColor(red: 178/255, green: 87/255, blue: 54/255, alpha: 1),
-        "E": NSColor(red: 200/255, green: 123/255, blue: 74/255, alpha: 1),
-        "D": NSColor(red: 83/255, green: 100/255, blue: 120/255, alpha: 1),
-        "K": NSColor(red: 34/255, green: 38/255, blue: 46/255, alpha: 1),
-        "F": NSColor(red: 56/255, green: 31/255, blue: 27/255, alpha: 1),
-        "G": NSColor(red: 1, green: 1, blue: 1, alpha: 1),
-        "H": NSColor(red: 243/255, green: 114/255, blue: 93/255, alpha: 1),
+    /// Paleta em RGBA (uint8) — valores idênticos ao ui/mascot.go.
+    static let palette: [Character: (r: UInt8, g: UInt8, b: UInt8)] = [
+        "A": (236, 183, 115),
+        "B": (201, 145, 89),
+        "J": (158, 110, 72),
+        "C": (204, 102, 62),
+        "I": (178, 87, 54),
+        "E": (200, 123, 74),
+        "D": (83, 100, 120),
+        "K": (34, 38, 46),
+        "F": (56, 31, 27),
+        "G": (255, 255, 255),
+        "H": (243, 114, 93),
     ]
 
     /// Renderiza a grade como NSImage pixel art.
+    /// Bitmap `pixel`x por célula; NSImage declarado em PONTOS = dimensão
+    /// da grade (ex.: 24x18 pt com bitmap 2x = nítido em Retina).
     private static func render(colorful: Bool, pixel: Int) -> NSImage {
         let cols = grid[0].count
         let rows = grid.count
         let w = cols * pixel, h = rows * pixel
-        let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-            isPlanar: false, colorSpaceName: .deviceRGB,
-            bytesPerRow: 0, bitsPerPixel: 0
-        )!
+
+        var buf = [UInt8](repeating: 0, count: w * h * 4) // RGBA zerado = transparente
         for (y, row) in grid.enumerated() {
             for (x, ch) in row.enumerated() {
-                guard ch != "." else { continue } // pixels não setados ficam transparentes
-                let c = colorful ? (palette[ch] ?? .black) : .black
+                let rgb: (r: UInt8, g: UInt8, b: UInt8)
+                if colorful {
+                    guard let c = palette[ch] else { continue }
+                    rgb = c
+                } else {
+                    guard ch != "." else { continue }
+                    rgb = (0, 0, 0) // silhueta: template usa a alpha
+                }
                 for dy in 0..<pixel {
                     for dx in 0..<pixel {
-                        rep.setColor(c, atX: x * pixel + dx, y: h - 1 - (y * pixel + dy))
+                        let px = x * pixel + dx
+                        let py = (rows - 1 - y) * pixel + dy // origem no canto inferior
+                        let i = (py * w + px) * 4
+                        buf[i] = rgb.r; buf[i + 1] = rgb.g; buf[i + 2] = rgb.b; buf[i + 3] = 255
                     }
                 }
             }
         }
-        let img = NSImage(size: NSSize(width: w, height: h))
+
+        let ctx = CGContext(
+            data: &buf, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        let cg = ctx.makeImage()!
+        let rep = NSBitmapImageRep(cgImage: cg)
+
+        let img = NSImage(size: NSSize(width: cols, height: rows))
         img.addRepresentation(rep)
         return img
     }
 
     /// Silhueta para a BARRA DE MENUS: template → segue o tema do sistema.
     static let menuBar: NSImage = {
-        // 2px por pixel: ~48x36px nítido em Retina (o bitmap é 2x; para
-        // menu bar usamos direto essa resolução)
         let img = render(colorful: false, pixel: 2)
         img.isTemplate = true
         return img
     }()
 
-    /// Sprite colorido para o HEADER da janela.
+    /// Sprite colorido para o HEADER da janela (24x18 pt, bitmap 2x).
     static let colorful: NSImage = render(colorful: true, pixel: 2)
 }

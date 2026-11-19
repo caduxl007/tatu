@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,5 +214,68 @@ func TestExecuteRootsUsesInjectedRoots(t *testing.T) {
 	}
 	if _, err := os.Stat(nm); !os.IsNotExist(err) {
 		t.Fatal("node_modules deveria ter sido removido")
+	}
+}
+
+func gitRun(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	full := append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)
+	if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// .git só protegia repo ANINHADO. Artifact com arquivo VERSIONADO no repo
+// do projeto pai (dist/ commitado em GitHub Action, vendor/ commitado em
+// Go) não é lixo rebuildável: é conteúdo do repo — fica (ADR-017).
+func TestDiscoverProtectsGitTrackedArtifact(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "action")
+	old := 30 * 24 * time.Hour
+	dist := makeArtifact(t, proj, "dist", 100, old)
+	nm := makeArtifact(t, proj, "node_modules", 100, old)
+	if err := os.WriteFile(filepath.Join(proj, ".gitignore"), []byte("node_modules/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, proj, "init", "-q")
+	gitRun(t, proj, "add", ".")
+	gitRun(t, proj, "commit", "-q", "-m", "init")
+
+	arts, err := Discover(context.Background(), 7*24*time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := map[string]Artifact{}
+	for _, a := range arts {
+		byPath[a.Path] = a
+	}
+	if a := byPath[dist]; a.Eligible || !strings.Contains(a.Reason, "git") {
+		t.Fatalf("dist versionado deveria ser protegido: %+v", a)
+	}
+	if a := byPath[nm]; !a.Eligible {
+		t.Fatalf("node_modules ignorado deveria ser elegível: %+v", a)
+	}
+}
+
+// Versionado DEPOIS do preview: a re-inspeção no limite da ação protege.
+func TestExecuteRechecksGitTracked(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "lib")
+	dist := makeArtifact(t, proj, "dist", 100, 30*24*time.Hour)
+	gitRun(t, proj, "init", "-q")
+
+	arts, err := Discover(context.Background(), 7*24*time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arts) != 1 || !arts[0].Eligible {
+		t.Fatalf("dist não versionado deveria ser elegível: %+v", arts)
+	}
+	gitRun(t, proj, "add", "dist")
+	if total := Execute(arts, 7*24*time.Hour, nil); total != 0 {
+		t.Fatalf("dist versionado após o preview foi apagado (%d bytes)", total)
+	}
+	if _, err := os.Stat(filepath.Join(dist, "payload.bin")); err != nil {
+		t.Fatal("dist versionado deveria continuar no lugar")
 	}
 }

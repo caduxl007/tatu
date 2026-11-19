@@ -296,6 +296,33 @@ descobertos antes/depois e 0 recusas do funil nos 79 elegíveis.
 commitado em GitHub Actions) ainda é elegível — `.git` só protege repo
 ANINHADO.
 
+## ADR-017 — Purge protege artifact versionado no repo pai (2026-11-19)
+
+**Contexto:** pendente do ADR-016. A proteção `.git` do ADR-011 só olha
+DENTRO do artifact (repo aninhado). `dist/` commitado (GitHub Actions em
+JS publicam o bundle no repo), `vendor/` commitado (Go) ou `build/` com
+script autoral versionado eram elegíveis e apagados permanentemente.
+Recuperáveis com `git checkout`, mas só se o usuário perceber — e
+alterações locais não commitadas nesses arquivos se perdiam.
+
+**Decisões:**
+1. Se existe repo acima do artifact (`.git` diretório ou arquivo, subindo
+   até `/`), `git -C <pai> ls-files -z -- <artifact>`; qualquer arquivo
+   versionado → protegido ("contains files tracked by git").
+2. **Fail-closed:** git ausente, erro (ex.: `dubious ownership`) ou mais
+   de 10s → protegido como "git tracking unverifiable". Sem repo acima,
+   não há consulta.
+3. Leitura pura: `GIT_OPTIONAL_LOCKS=0` (não reescreve o index).
+4. Mora em `inspectArtifact`, então preview e a re-inspeção do `Execute`
+   usam a mesma regra — versionado entre preview e ação também fica.
+5. Depende do binário `git` (como `plutil`/`ps`): não é dependência Go,
+   não fere o ADR-006.
+
+**Testes que travam:** `purge/purge_test.go` — `dist` commitado protegido
+e `node_modules` ignorado elegível no mesmo repo; `dist` adicionado ao
+index depois do preview não é apagado. Smoke real: 79 elegíveis antes e
+depois, sem custo de tempo mensurável.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

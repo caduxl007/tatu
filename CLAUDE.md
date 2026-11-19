@@ -37,7 +37,7 @@ read back by `tatu history`):
 | Surface | Package | Guard | Destination |
 |---|---|---|---|
 | `tatu clean` | `clean` | `core.ValidateCleanPath` (allowlist `core.AllowedCleanRoots`) + user whitelist | permanent for rebuildable caches, `core.MoveToTrash` when `Target.Trash` |
-| `tatu purge` | `purge` | age cutoff, nested `.git` / SSH key-material checks, configurable roots validated by `core.ValidatePurgeRoot` (ADR-011, ADR-016) | `core.PurgeRemove` (permanent, outside the allowlist; accepts only `core.PurgeArtifactNames` outside home/`~/Library`) |
+| `tatu purge` | `purge` | age cutoff, nested `.git` / SSH key-material / git-tracked-in-parent-repo checks, configurable roots validated by `core.ValidatePurgeRoot` (ADR-011, ADR-016, ADR-017) | `core.PurgeRemove` (permanent, outside the allowlist; accepts only `core.PurgeArtifactNames` outside home/`~/Library`) |
 | `tatu uninstall` | `uninstall` | exact bundle ID / app name, app not running, bundle under `AppsRoots` (ADR-010) | always Trash; leftovers only with `--with-data` (`Plan.WithData`) |
 
 Key cross-file invariants:
@@ -82,4 +82,4 @@ that order) and consumes its JSON.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…016, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…017, plus a "Pendentes" list of open decisions).

@@ -1,7 +1,7 @@
 // Package purge encontra artefatos rebuildáveis de projetos (node_modules,
-// target, dist…) com regra de idade. Proteções (ADR-011): artifact com
-// .git aninhado, chave de deploy ou idade não verificável NUNCA é
-// candidato. Idade = atividade mais recente dentro do artifact (scan.Entry.ModTime).
+// target, dist…) com regra de idade. Proteções (ADR-011/017): artifact com
+// .git aninhado, chave de deploy, arquivo versionado no repo pai ou idade
+// não verificável NUNCA é candidato. Idade = atividade mais recente dentro do artifact (scan.Entry.ModTime).
 package purge
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -193,6 +194,10 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 		a.Reason = reason
 		return a
 	}
+	if reason := gitTracked(dir); reason != "" {
+		a.Reason = reason
+		return a
+	}
 	e := scan.Dir(dir)
 	a.Size, a.Files = e.Size, e.Files
 	if e.ModTime.IsZero() {
@@ -249,6 +254,47 @@ func keyFilesIn(dir string) string {
 		}
 	}
 	return ""
+}
+
+// gitTimeout limita cada consulta ao git (repo enorme/travado = protegido).
+const gitTimeout = 10 * time.Second
+
+// gitTracked protege artifact com arquivo VERSIONADO no repo que o contém
+// (dist/ commitado, vendor/ commitado): é conteúdo do repo, não lixo
+// rebuildável (ADR-017). Sem repo acima → "". Git indisponível, com erro
+// ou lento → protegido (não dá para provar que é seguro).
+func gitTracked(dir string) string {
+	parent := filepath.Dir(dir)
+	if !insideGitRepo(parent) {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", parent, "ls-files", "-z", "--", filepath.Base(dir))
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0") // leitura não toca o index
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Sprintf("git tracking unverifiable (%v)", err)
+	}
+	if len(out) > 0 {
+		return "contains files tracked by git in the parent repo"
+	}
+	return ""
+}
+
+// insideGitRepo procura .git (diretório ou arquivo de worktree/submodule)
+// de dir para cima.
+func insideGitRepo(dir string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 // Execute deleta permanentemente os artifacts elegíveis, via core.PurgeRemove

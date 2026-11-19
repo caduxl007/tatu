@@ -21,6 +21,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   com nome de artifact (`node_modules`, `target`…), fora de `~/Library` e
   que não seja o home nem ancestral dele. `purge.Execute` só apaga dentro
   das raízes ativas e registra cada recusa no oplog (ADR-016).
+- `purge`: artifact com arquivo versionado no repo do projeto (`dist/`
+  commitado de GitHub Action, `vendor/` commitado) era apagado
+  permanentemente — `.git` só protegia repo aninhado. Agora fica
+  protegido; git indisponível ou com erro também protege (ADR-017).
 - `purge`: `~/.config/tatu/purge_roots` com `~`, `/`, ancestral do home,
   `~/Library…` ou caminho relativo aborta o purge (`ErrUnsafeRoot`) em
   vez de varrer `~/Library`/`~/Documents` atrás de `build`/`dist`.

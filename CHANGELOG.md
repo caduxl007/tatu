@@ -11,6 +11,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   `~/Documents` ou `~/Library` inteiros para a Lixeira. Agora esses apps
   são recusados com causa, e `Execute` revalida bundle e cada leftover
   contra a evidência exata antes de mover qualquer coisa (ADR-015).
+- `uninstall`: `Execute` re-checa no limite da ação se o app passou a
+  rodar depois do plano (picker/prompt SIM) e se bundle ID e nome do plano
+  conferem com o bundle no disco. `uninstall --leftovers` revalida cada
+  órfão com o mesmo predicado da busca: caminho forjado, `com.apple.*`,
+  helper ou app reinstalado desde o preview ficam (também no dry-run).
+
+### Changed
+- `uninstall --leftovers` ~9x mais rápido (10,9s → 1,2s numa máquina
+  real): o inventário de apps instalados só lê Info.plist, sem medir
+  bundles nem listar processos.
 
 ### Fixed
 - Lixeira: itens com o mesmo nome movidos no mesmo milissegundo (leftovers

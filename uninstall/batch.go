@@ -2,6 +2,7 @@ package uninstall
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -165,13 +166,7 @@ func installedPrefixGuard(name string, installed map[string]bool) bool {
 // falso positivo, sempre fechando na direção de não deletar).
 // O caller decide preview/confirm; a remoção é SEMPRE via Lixeira.
 func FindOrphans() []Orphan {
-	// inventário paralelo único (ListAppsInRoots): sem pgrep por app —
-	// Running nem é usado aqui.
-	allRoots := append(append([]string{}, AppsRoots...), SystemAppsRoots...)
-	installed := map[string]bool{}
-	for _, a := range ListAppsInRoots(context.Background(), allRoots) {
-		installed[a.BundleID] = true
-	}
+	installed := installedBundleIDs(context.Background(), orphanInventoryRoots())
 	home, _ := os.UserHomeDir()
 	var out []Orphan
 	for _, r := range orphanRoots {
@@ -181,29 +176,66 @@ func FindOrphans() []Orphan {
 			continue
 		}
 		for _, e := range entries {
-			name := e.Name()
-			base := name
-			if r.ext != "" {
-				if !strings.HasSuffix(name, r.ext) {
-					continue
-				}
-				base = strings.TrimSuffix(name, r.ext)
-			}
-			if !looksLikeBundleID(base) || strings.HasPrefix(base, "com.apple.") {
+			base, ok := orphanBase(e.Name(), r.ext)
+			if !ok || !isOrphanCandidate(base, installed) {
 				continue
 			}
-			if looksLikeHelperBundle(base) {
-				continue
-			}
-			if installed[base] || installedPrefixGuard(base, installed) {
-				continue
-			}
-			p := filepath.Join(dir, name)
+			p := filepath.Join(dir, e.Name())
 			out = append(out, Orphan{Path: p, Kind: r.kind, Size: dirSize(p)})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Size > out[j].Size })
 	return out
+}
+
+// orphanInventoryRoots: AppsRoots + raízes de sistema (um leftover de app
+// do sistema não é órfão só porque não está em /Applications).
+func orphanInventoryRoots() []string {
+	return append(append([]string{}, AppsRoots...), SystemAppsRoots...)
+}
+
+// orphanBase tira a extensão esperada da raiz (.plist, .savedState).
+func orphanBase(name, ext string) (string, bool) {
+	if ext == "" {
+		return name, true
+	}
+	if !strings.HasSuffix(name, ext) {
+		return "", false
+	}
+	return strings.TrimSuffix(name, ext), true
+}
+
+// isOrphanCandidate é o predicado COMPARTILHADO por FindOrphans e
+// ExecuteOrphans: preview e ação decidem pela mesma regra.
+func isOrphanCandidate(base string, installed map[string]bool) bool {
+	if !looksLikeBundleID(base) || strings.HasPrefix(base, "com.apple.") {
+		return false
+	}
+	if looksLikeHelperBundle(base) {
+		return false
+	}
+	return !installed[base] && !installedPrefixGuard(base, installed)
+}
+
+// orphanCheck revalida um Orphan no limite da ação (Orphan é público):
+// filho DIRETO de uma raiz de órfãos, em caminho limpo, e ainda órfão
+// segundo o inventário de AGORA (app reinstalado desde o preview fica).
+func orphanCheck(o Orphan, home string, installed map[string]bool) error {
+	if o.Path != filepath.Clean(o.Path) {
+		return fmt.Errorf("órfão %q: caminho não canônico", o.Path)
+	}
+	dir, name := filepath.Split(o.Path)
+	dir = filepath.Clean(dir)
+	for _, r := range orphanRoots {
+		if dir != filepath.Join(home, filepath.FromSlash(r.dir)) {
+			continue
+		}
+		base, ok := orphanBase(name, r.ext)
+		if ok && isOrphanCandidate(base, installed) {
+			return nil
+		}
+	}
+	return fmt.Errorf("órfão %q recusado: não é (mais) leftover órfão por evidência exata", o.Path)
 }
 
 func dirSize(p string) int64 {
@@ -224,7 +256,20 @@ func dirSize(p string) int64 {
 func ExecuteOrphans(orphans []Orphan, dryRun bool, log *core.OpLog) (int64, []error) {
 	var total int64
 	var errs []error
+	if len(orphans) == 0 {
+		return 0, nil
+	}
+	// Inventário de AGORA, uma vez por lote; dry-run revalida igual à ação.
+	installed := installedBundleIDs(context.Background(), orphanInventoryRoots())
+	home, _ := os.UserHomeDir()
 	for _, o := range orphans {
+		if err := orphanCheck(o, home, installed); err != nil {
+			errs = append(errs, err)
+			if log != nil {
+				log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: o.Path, Reason: "refused: " + err.Error()})
+			}
+			continue
+		}
 		if dryRun {
 			if log != nil {
 				log.Append(core.OpRecord{Mode: core.ModeDryRun, Action: "removed", Path: o.Path, Bytes: o.Size, Reason: "orphan"})

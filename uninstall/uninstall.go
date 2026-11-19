@@ -116,7 +116,27 @@ func ListApps() []App {
 // ListAppsInRoots é ListApps com contexto e raízes injetados (lib):
 // cancelável, e sem depender do package var.
 func ListAppsInRoots(ctx context.Context, roots []string) []App {
-	running := runningSet()
+	return listApps(ctx, roots, true)
+}
+
+// installedBundleIDs é o inventário LEVE (só Info.plist, sem medir
+// bundles nem ler a lista de processos) usado para decidir órfãos — no
+// FindOrphans e de novo no limite da ação do ExecuteOrphans.
+func installedBundleIDs(ctx context.Context, roots []string) map[string]bool {
+	installed := map[string]bool{}
+	for _, a := range listApps(ctx, roots, false) {
+		installed[a.BundleID] = true
+	}
+	return installed
+}
+
+// listApps lista bundles com Info.plist válido; measure=false pula a
+// medição de tamanho e o estado de execução.
+func listApps(ctx context.Context, roots []string, measure bool) []App {
+	running := map[string]bool{}
+	if measure {
+		running = runningSet()
+	}
 
 	type slot struct {
 		rootIdx int
@@ -161,13 +181,16 @@ func ListAppsInRoots(ctx context.Context, roots []string) []App {
 			if err != nil {
 				return // sem evidência de bundle: não é desinstalável
 			}
-			entry := scan.Dir(c.path)
+			var size int64
+			if measure {
+				size = scan.Dir(c.path).Size
+			}
 			slots[i] = slot{c.rootIdx, App{
 				Name:       strings.TrimSuffix(filepath.Base(c.path), ".app"),
 				BundleID:   bundleID,
 				Executable: executable,
 				Path:       c.path,
-				Size:       entry.Size,
+				Size:       size,
 				Running:    running[executable],
 			}, true}
 		}(i, c)
@@ -321,12 +344,29 @@ func underAppsRoot(path string) bool {
 
 // validateForExecute revalida o plano no limite da ação: Plan é público
 // (lib) e pode ser montado à mão — o funil decide, não quem montou
-// (ADR-014/015). Bundle = filho direto de AppsRoots; cada leftover = um
-// dos caminhos de evidência exata do próprio app. Recusa antes de mover
+// (ADR-014/015). Bundle = filho direto de AppsRoots, com o bundle ID e o
+// nome que o plano diz, e não rodando agora; cada leftover = um dos
+// caminhos de evidência exata do próprio app. Recusa antes de mover
 // qualquer coisa.
 func validateForExecute(p *Plan) error {
 	if !strings.HasSuffix(p.App.Path, ".app") || !underAppsRoot(p.App.Path) {
 		return fmt.Errorf("bundle %q fora das raízes de apps conhecidas", p.App.Path)
+	}
+	// O plano é foto antiga: o app pode ter sido aberto durante o picker
+	// ou o prompt de confirmação. Lê o executável do bundle AGORA (não o
+	// do plano) e a lista de processos AGORA.
+	bundleID, executable, err := readInfoPlist(p.App.Path)
+	if err != nil {
+		return fmt.Errorf("bundle %q sem evidência legível: %w", p.App.Path, err)
+	}
+	// Os leftovers são derivados de BundleID/Name do plano: eles têm que
+	// ser os do bundle no disco, senão um plano forjado leva os dados de
+	// outro app.
+	if bundleID != p.App.BundleID || strings.TrimSuffix(filepath.Base(p.App.Path), ".app") != p.App.Name {
+		return fmt.Errorf("plano não confere com o bundle no disco (%q, %q)", bundleID, filepath.Base(p.App.Path))
+	}
+	if executable != "" && runningSet()[executable] {
+		return fmt.Errorf("%s passou a rodar depois do plano — feche-o antes de desinstalar", p.App.Name)
 	}
 	if !p.WithData {
 		return nil

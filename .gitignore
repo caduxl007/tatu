@@ -3,3 +3,5 @@ dist/
 .DS_Store
 *.log
 /tatu
+app/TatuBar/.build/
+app/TatuBar/app/

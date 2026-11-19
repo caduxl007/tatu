@@ -18,5 +18,8 @@ fmt:
 install: build
 	install -m 0755 $(BIN) $(PREFIX)/tatu
 
+app: ## monta app/TatuBar/app/TatuBar.app
+	./app/build-app.sh
+
 clean:
-	rm -rf bin
+	rm -rf bin app/TatuBar/.build app/TatuBar/app

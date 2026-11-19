@@ -1,23 +1,29 @@
-# CleanBar (menu bar app)
+# TatuBar (menu bar app)
 
-App SwiftUI (macOS 13+) que vive na barra de menus e consome o binário `tatu` via JSON.
+App SwiftUI (macOS 13+) que vive na barra de menus e consome o binário
+`tatu` via JSON — o app nunca deleta nada por conta própria.
 
-## Build
+## Build & run
 
-1. Instale o CLI:
-   ```sh
-   make install   # copia bin/tatu para /usr/local/bin
-   ```
-2. Abra o Xcode, crie um App macOS novo (SwiftUI, "App" lifecycle) chamado `CleanBar`,
-   substitua o `CleanBarApp.swift` gerado pelo deste diretório.
-3. No Info.plist:
-   - `LSUIElement = YES` (sem ícone no Dock)
-   - `TatuBinaryPath = /usr/local/bin/tatu` (opcional; é o default)
-4. Assinatura: para uso próprio, "Sign to Run Locally" basta. Para distribuir:
-   Developer ID + notarização + (futuro) helper privilegiado via SMAppService.
+```sh
+make install   # instala o binário tatu que o app procura
+make app       # swift build + monta app/TatuBar/app/TatuBar.app
+open app/TatuBar/app/TatuBar.app
+```
+
+Em dev, aponte o binário do repo sem instalar: `TATU_BIN=$PWD/bin/tatu`.
 
 ## Contrato com o CLI
 
-O app nunca deleta nada por conta própria — todo trabalho passa pelo `tatu`,
-que valida caminhos, roteia para Trash quando configurado e registra no
-operations.log. O app é só camada de apresentação.
+- **Preview-first (ADR-003 na UI):** o botão de limpeza só existe depois
+  do preview carregado, e `--yes` só é enviado após o `confirmationDialog`
+  nativo — o app não tem como pular a revisão.
+- **Live status:** `status --watch` NDJSON alimenta o header (disco/RAM).
+- **Decoder:** `convertFromSnakeCase` (o CLI emite `dry_run`, `total_freed`…).
+- Sem binário instalado, o app mostra como instalar em vez de falhar mudo.
+
+## Distribuição (futuro)
+
+Hoje: assinatura ad-hoc, uso local. Para distribuir: Developer ID +
+notarização, e eventuais permissões (Full Disk Access) por fluxo, cada
+uma pedida no momento de uso, nunca adiantada.

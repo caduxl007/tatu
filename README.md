@@ -6,6 +6,17 @@ Lib Go de limpeza segura do macOS + CLI (`tatu`) + app de menu bar.
 Implementação 100% própria, sem código de terceiros, **zero dependências**
 (stdlib pura — ADR-006).
 
+## Instalação (CLI)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cadu/tatu/main/install.sh | bash
+```
+
+Verificação de checksum **fail-closed** (mismatch aborta, nada é instalado),
+zero sudo (`~/.local/bin`). Pin de versão: `TATU_VERSION=v0.2.0`; prefixo:
+`TATU_PREFIX=…`. Ou direto do release: baixe o binário em
+[releases](https://github.com/cadu/tatu/releases) e confira o SHA-256.
+
 ## Usando como lib
 
 ```sh

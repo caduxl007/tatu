@@ -2,6 +2,7 @@ package purge
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -142,5 +143,74 @@ func TestRootsConfig(t *testing.T) {
 	rs, err = Roots()
 	if err != nil || len(rs) != len(DefaultRoots) {
 		t.Fatalf("sem config deveria usar defaults, got %v (%v)", rs, err)
+	}
+}
+
+// Raiz ampla demais faria o walk (profundidade 6) achar build/dist/vendor
+// dentro de ~/Library ou ~/Documents e apagar PERMANENTEMENTE: recusa
+// fail-closed, como whitelist malformada (ADR-016).
+func TestRootsRefusesUnsafeRoot(t *testing.T) {
+	for _, cfg := range []string{"~", "~/", "/", "~/Library/Application Support", "www", "~/www\n~"} {
+		setup(t, cfg)
+		if _, err := Roots(); !errors.Is(err, ErrUnsafeRoot) {
+			t.Errorf("purge_roots %q: err = %v, want ErrUnsafeRoot", cfg, err)
+		}
+	}
+	if _, err := DiscoverRoots(context.Background(), []string{"~"}, time.Hour, nil); !errors.Is(err, ErrUnsafeRoot) {
+		t.Errorf("DiscoverRoots(~): err = %v, want ErrUnsafeRoot", err)
+	}
+}
+
+// Artifact é público (lib): Execute só apaga dentro das raízes ativas e
+// pelo funil, e registra a recusa no oplog em vez de engolir.
+func TestExecuteRefusesHandCraftedArtifact(t *testing.T) {
+	home := setup(t, "~/www")
+	old := 30 * 24 * time.Hour
+	outside := makeArtifact(t, filepath.Join(home, "Documents"), "dist", 10, old)
+	notArtifact := makeArtifact(t, filepath.Join(home, "www", "app"), "src", 10, old)
+	docs := filepath.Join(home, "Documents")
+
+	log, _ := core.NewOpLog()
+	arts := []Artifact{
+		{Path: outside, Name: "dist", Size: 10, Eligible: true},
+		{Path: notArtifact, Name: "src", Size: 10, Eligible: true},
+		{Path: docs, Name: "Documents", Size: 10, Eligible: true},
+	}
+	if total := Execute(arts, 7*24*time.Hour, log); total != 0 {
+		t.Fatalf("total = %d, nada forjado deveria ser apagado", total)
+	}
+	for _, p := range []string{outside, notArtifact, docs} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s deveria continuar no lugar: %v", p, err)
+		}
+	}
+	recs, _ := log.Read()
+	if len(recs) != len(arts) {
+		t.Fatalf("oplog deveria registrar %d recusas, got %+v", len(arts), recs)
+	}
+	for _, r := range recs {
+		if r.Mode != core.ModeSkipped {
+			t.Errorf("registro deveria ser skipped: %+v", r)
+		}
+	}
+}
+
+// ExecuteRoots: embutidor que descobriu com DiscoverRoots executa contra
+// as MESMAS raízes (não as do arquivo de config).
+func TestExecuteRootsUsesInjectedRoots(t *testing.T) {
+	home := setup(t, "~/www")
+	nm := makeArtifact(t, filepath.Join(home, "clients", "x"), "node_modules", 64, 30*24*time.Hour)
+	arts, err := DiscoverRoots(context.Background(), []string{"~/clients"}, 7*24*time.Hour, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total := Execute(arts, 7*24*time.Hour, nil); total != 0 {
+		t.Fatalf("Execute (raízes do config) apagou fora delas: %d", total)
+	}
+	if total := ExecuteRoots(arts, []string{"~/clients"}, 7*24*time.Hour, nil); total != 64 {
+		t.Fatalf("ExecuteRoots total = %d, want 64", total)
+	}
+	if _, err := os.Stat(nm); !os.IsNotExist(err) {
+		t.Fatal("node_modules deveria ter sido removido")
 	}
 }

@@ -256,6 +256,46 @@ recusados por `Execute` sem mover nem o bundle.
 passou a rodar entre o plano e a confirmação; `ExecuteOrphans` e
 `core.PurgeRemove` também confiam no que recebem.
 
+## ADR-016 — Funil do purge decide sozinho o que nunca é artifact (2026-11-19)
+
+**Contexto:** `core.PurgeRemove` apaga PERMANENTEMENTE e, por ADR-011,
+fica fora de `AllowedCleanRoots`. A única guarda própria era recusar
+vazio, `/` e prefixos SIP — reproduzido em teste: `core.PurgeRemove(home)`
+apagava o home inteiro, e o pai dele também. `purge.Execute` confiava no
+`Artifact` recebido (público, montável à mão) e engolia erros sem oplog.
+E `purge_roots` aceitava qualquer linha: com `~`, o walk (profundidade 6)
+desce em `~/Library` e `~/Documents`, onde `build`/`dist`/`vendor` são
+dado de app ou do usuário.
+
+**Decisões:**
+1. **O funil tem a lista de nomes.** `core.PurgeArtifactNames` é a única
+   lista que `PurgeRemove` aceita; `purge.Artifacts` vira só a lista de
+   descoberta. Acrescentar nome na descoberta muda o que aparece, não o
+   que pode ser apagado.
+2. **`PurgeRemove` exige:** caminho absoluto e canônico; nome de
+   artifact; diretório REAL (symlink com nome de artifact é recusado, não
+   seguido); local real (pai resolvido) fora de prefixo SIP, fora de
+   `~/Library` e que não seja o home nem ancestral dele. Sem HOME → recusa.
+3. **Raízes validadas (`core.ValidatePurgeRoot`)**: `/`, home, ancestral
+   do home, `~/Library…`, relativa e SIP são recusadas. Uma linha ruim
+   aborta o purge inteiro (`ErrUnsafeRoot`) — mesma regra fail-closed da
+   whitelist (ADR-008): nada de "escaneia o resto". `~` deixa de ser raiz
+   válida de propósito; o usuário lista as pastas de projetos.
+4. **`Execute` revalida e registra.** Só apaga artifact estritamente sob
+   as raízes ativas (`ExecuteRoots` para quem descobriu com
+   `DiscoverRoots`), re-inspeciona e passa pelo funil; cada recusa vira
+   linha `skipped` no oplog (regra 9), em vez de `continue` mudo.
+
+**Testes que travam:** `core/purge_test.go` (home, pai do home,
+`~/Library/…/build`, `src`, symlink `node_modules`→`~/Documents`, relativo,
+`..`), `purge/purge_test.go` (raízes inseguras, artifacts forjados,
+`ExecuteRoots` vs raízes do config). Smoke real: mesmos 82 artifacts
+descobertos antes/depois e 0 recusas do funil nos 79 elegíveis.
+
+**Pendente:** artifact versionado no git do projeto pai (ex.: `dist/`
+commitado em GitHub Actions) ainda é elegível — `.git` só protege repo
+ANINHADO.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

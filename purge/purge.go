@@ -24,10 +24,12 @@ var DefaultRoots = []string{
 	"~/Projects", "~/GitHub", "~/dev", "~/src", "~/code", "~/www",
 }
 
-// Artifacts são os nomes de diretório considerados rebuildáveis.
+// Artifacts são os nomes de diretório procurados na descoberta.
 // "build" e "dist" são permitidos SÓ com as proteções de .git/chaves,
-// porque teoricamente podem conter arquivo autoral.
-var Artifacts = []string{"node_modules", "target", "dist", "build", ".build", ".next", ".turbo", "vendor"}
+// porque teoricamente podem conter arquivo autoral. O funil
+// (core.PurgeRemove) só apaga os nomes de core.PurgeArtifactNames —
+// acrescentar nomes aqui muda o que aparece, não o que pode ser apagado.
+var Artifacts = core.PurgeArtifactNames()
 
 // KeyPatterns: arquivo com um desses nomes dentro do artifact = protegido.
 var KeyPatterns = []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_x25519"}
@@ -60,12 +62,30 @@ func Roots() ([]string, error) {
 	if len(roots) == 0 {
 		return DefaultRoots, nil
 	}
+	if err := validateRoots(roots); err != nil {
+		return nil, err
+	}
 	return roots, nil
 }
 
 // ErrRootsUnreadable é a sentinela de purge_roots existente mas ilegível
 // (fail-closed: o purge aborta em vez de escanear raízes default).
 var ErrRootsUnreadable = errors.New("purge roots unreadable")
+
+// ErrUnsafeRoot é a sentinela de raiz ampla demais (~, /, ancestral do
+// home, ~/Library, relativa): o purge aborta inteiro (ADR-016).
+var ErrUnsafeRoot = errors.New("unsafe purge root")
+
+// validateRoots recusa o conjunto se QUALQUER raiz for insegura — uma
+// linha errada não vira "escaneia o resto" (mesma regra da whitelist).
+func validateRoots(roots []string) error {
+	for _, r := range roots {
+		if err := core.ValidatePurgeRoot(r); err != nil {
+			return fmt.Errorf("%w: %v — use pastas de projetos (ex.: ~/www)", ErrUnsafeRoot, err)
+		}
+	}
+	return nil
+}
 
 // Artifact é um candidato encontrado.
 type Artifact struct {
@@ -92,6 +112,9 @@ func Discover(ctx context.Context, olderThan time.Duration, onProject func(root 
 
 // DiscoverRoots é Discover com raízes injetadas (embutidores da lib).
 func DiscoverRoots(ctx context.Context, roots []string, olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
+	if err := validateRoots(roots); err != nil {
+		return nil, err
+	}
 	cutoff := time.Now().Add(-olderThan)
 	var out []Artifact
 	for _, root := range roots {
@@ -229,25 +252,74 @@ func keyFilesIn(dir string) string {
 }
 
 // Execute deleta permanentemente os artifacts elegíveis, via core.PurgeRemove
-// (funil + oplog). Protegidos e ativos são pulados com motivo (nunca
-// deletados). No limite da deleção as proteções e a idade são RE-checadas:
-// o que mudou entre preview e execução é decidido pelo estado atual.
+// (funil + oplog), contra as raízes ativas (Roots). Protegidos e ativos são
+// pulados com motivo (nunca deletados). No limite da deleção as proteções
+// e a idade são RE-checadas: o que mudou entre preview e execução é
+// decidido pelo estado atual. Quem descobriu com DiscoverRoots usa
+// ExecuteRoots com as mesmas raízes.
 func Execute(arts []Artifact, olderThan time.Duration, log *core.OpLog) int64 {
+	roots, err := Roots()
+	if err != nil {
+		for _, a := range arts {
+			logSkip(log, a, err.Error())
+		}
+		return 0
+	}
+	return ExecuteRoots(arts, roots, olderThan, log)
+}
+
+// ExecuteRoots é Execute com raízes injetadas. Artifact é público (lib):
+// fora das raízes, nome que não é artifact, symlink etc. são recusados e
+// registrados no oplog — nunca engolidos.
+func ExecuteRoots(arts []Artifact, roots []string, olderThan time.Duration, log *core.OpLog) int64 {
+	if err := validateRoots(roots); err != nil {
+		for _, a := range arts {
+			logSkip(log, a, err.Error())
+		}
+		return 0
+	}
 	var total int64
 	for _, a := range arts {
 		if !a.Eligible {
 			continue
 		}
+		if !underRoots(a.Path, roots) {
+			logSkip(log, a, "fora das raízes de purge")
+			continue
+		}
 		re := inspectArtifact(a.Path, time.Now().Add(-olderThan))
 		if !re.Eligible {
+			logSkip(log, a, "não elegível agora: "+re.Reason)
 			continue // protegeu ou ativou desde o preview: fica
 		}
 		if err := core.PurgeRemove(a.Path, a.Size, log); err != nil {
+			logSkip(log, a, err.Error())
 			continue
 		}
 		total += a.Size
 	}
 	return total
+}
+
+// underRoots: caminho canônico estritamente sob alguma raiz.
+func underRoots(path string, roots []string) bool {
+	if path != filepath.Clean(path) {
+		return false
+	}
+	for _, root := range roots {
+		r := filepath.Clean(expand(root))
+		if strings.HasPrefix(path, r+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func logSkip(log *core.OpLog, a Artifact, reason string) {
+	if log == nil {
+		return
+	}
+	log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: a.Path, Bytes: a.Size, Reason: "refused: " + reason})
 }
 
 func expand(p string) string {

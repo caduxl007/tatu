@@ -16,7 +16,9 @@ Mudanças aqui exigem PR.
 
 3. **Funil único de deleção.** Toda deleção passa pelo package `core`
    (validação + oplog). Código novo não pode chamar `os.Remove*` direto em
-   caminho de usuário — review rejeita.
+   caminho de usuário — review rejeita. O funil decide sozinho: cada
+   função de deleção do `core` recusa o que nunca é alvo dela, mesmo que o
+   chamador (CLI, app, lib) peça (ADR-014/016).
 
 4. **Allowlist, não blocklist.** Só se limpa dentro de raízes conhecidas
    (`core.AllowedCleanRoots`). Blocklists sempre deixam um furo; allowlists

@@ -16,6 +16,18 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   conferem com o bundle no disco. `uninstall --leftovers` revalida cada
   órfão com o mesmo predicado da busca: caminho forjado, `com.apple.*`,
   helper ou app reinstalado desde o preview ficam (também no dry-run).
+- `purge`: `core.PurgeRemove` apagava qualquer diretório fora dos
+  prefixos SIP — inclusive o próprio home. Agora só aceita diretório real
+  com nome de artifact (`node_modules`, `target`…), fora de `~/Library` e
+  que não seja o home nem ancestral dele. `purge.Execute` só apaga dentro
+  das raízes ativas e registra cada recusa no oplog (ADR-016).
+- `purge`: `~/.config/tatu/purge_roots` com `~`, `/`, ancestral do home,
+  `~/Library…` ou caminho relativo aborta o purge (`ErrUnsafeRoot`) em
+  vez de varrer `~/Library`/`~/Documents` atrás de `build`/`dist`.
+
+### Added
+- `purge.ExecuteRoots` (lib): executa contra as mesmas raízes injetadas
+  em `DiscoverRoots`; `core.ValidatePurgeRoot`, `core.PurgeArtifactNames`.
 
 ### Changed
 - `uninstall --leftovers` ~9x mais rápido (10,9s → 1,2s numa máquina

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -670,7 +671,14 @@ func cmdPurge(args []string) error {
 	sp.Stop()
 	if err != nil {
 		if !*asJSON {
-			sp.Fail("roots ilegíveis — purge abortado (fail-closed)")
+			switch {
+			case errors.Is(err, purge.ErrUnsafeRoot):
+				sp.Fail("raiz de purge insegura — purge abortado (fail-closed); veja `tatu purge --roots`")
+			case errors.Is(err, purge.ErrRootsUnreadable):
+				sp.Fail("roots ilegíveis — purge abortado (fail-closed)")
+			default:
+				sp.Fail("purge abortado")
+			}
 		}
 		return err
 	}

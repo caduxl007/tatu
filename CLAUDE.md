@@ -70,8 +70,11 @@ Key cross-file invariants:
 `status`, `history`, `whitelist`, `uninstall`, `purge`, `version`) wiring flags
 to the packages above, including the `--yes` / typed-confirmation gate.
 
-`app/TatuBar/` is a SwiftUI menu bar app built as a Swift package (no Xcode
-project; `app/build-app.sh`, see `app/README.md`). It never deletes anything
+`app/TatuBar/` is a SwiftUI menu bar app (macOS 14+) built as a Swift package
+(no Xcode project; `app/build-app.sh`, see `app/README.md`). `TatuStore` owns
+previews/actions (an action needs a preview < 5 min old — ADR-018); all
+Liquid Glass goes through `Glass.swift` (`#if compiler(>=6.2)` + material
+fallback); test fixtures are real CLI JSON. It never deletes anything
 itself — `TatuService.swift` shells out to the installed `tatu` binary
 (`$TATU_BIN`, else the most recently modified of `~/.local/bin`,
 `/opt/homebrew/bin`, `/usr/local/bin` — `Tatu.resolveBinary`) and consumes
@@ -83,4 +86,4 @@ its JSON. Tests: `cd app/TatuBar && swift test`.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…017, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…018, plus a "Pendentes" list of open decisions).

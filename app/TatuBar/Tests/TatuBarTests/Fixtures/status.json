@@ -1,0 +1,17 @@
+{
+ "host": "Mac-de-Teste.local",
+ "time": "2026-11-19T22:50:57.377877Z",
+ "disks": [
+  {
+   "mount_point": "/",
+   "total_bytes": 494384795648,
+   "free_bytes": 106694057984,
+   "used_percent": 78.41882296478111
+  }
+ ],
+ "memory": {
+  "total_bytes": 17179869184,
+  "used_bytes": 12305383424,
+  "used_percent": 71.62675857543945
+ }
+}

@@ -1,0 +1,33 @@
+[
+ {
+  "time": "2026-11-19T19:48:30.768619-03:00",
+  "mode": "dry-run",
+  "action": "removed",
+  "path": "/Users/teste/Library/Application Support/com.mitchellh.ghostty",
+  "bytes": 0,
+  "reason": "orphan"
+ },
+ {
+  "time": "2026-11-19T19:48:30.768646-03:00",
+  "mode": "dry-run",
+  "action": "removed",
+  "path": "/Users/teste/Library/Caches/com.exemplo.antigo",
+  "bytes": 0,
+  "reason": "orphan"
+ },
+ {
+  "time": "2026-11-18T10:00:00-03:00",
+  "mode": "permanent",
+  "action": "removed",
+  "path": "/Users/teste/Library/Caches/Yarn",
+  "bytes": 14604662887
+ },
+ {
+  "time": "2026-11-18T10:00:01.5-03:00",
+  "mode": "skipped",
+  "action": "kept",
+  "path": "/Users/teste/Library/Caches/Arc",
+  "bytes": 0,
+  "reason": "whitelist"
+ }
+]

@@ -1,0 +1,21 @@
+{
+ "dry_run": true,
+ "orphans": [
+  {
+   "path": "/Users/teste/Library/Containers/com.exemplo.editor",
+   "kind": "container",
+   "size": 1693945759
+  },
+  {
+   "path": "/Users/teste/Library/WebKit/com.exemplo.leitor",
+   "kind": "container",
+   "size": 531351
+  },
+  {
+   "path": "/Users/teste/Library/WebKit/org.exemplo.ferramenta",
+   "kind": "container",
+   "size": 439112
+  }
+ ],
+ "freed": 1695376052
+}

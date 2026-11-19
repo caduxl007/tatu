@@ -1,34 +1,6 @@
 import Foundation
 
-// MARK: - Modelos (contrato JSON do CLI, snake_case)
-
-struct CleanPlanDTO: Decodable {
-    struct PlanItem: Decodable {
-        struct Target: Decodable {
-            let id: String
-            let kind: String
-            let label: String
-            let path: String
-        }
-        let target: Target
-        let size: Int64
-        let error: String?
-    }
-    let dryRun: Bool
-    let olderThan: String?
-    let plan: [PlanItem]
-    let totalFreed: Int64
-}
-
-struct StatusSnapshotDTO: Decodable {
-    struct DiskDTO: Decodable { let mountPoint: String; let freeBytes: UInt64; let usedPercent: Double }
-    struct MemoryDTO: Decodable { let usedPercent: Double; let totalBytes: UInt64; let usedBytes: UInt64 }
-    let host: String
-    let disks: [DiskDTO]
-    let memory: MemoryDTO?
-}
-
-// MARK: - Serviço: executa o binário tatu e decodifica JSON
+// MARK: - Binário
 
 enum Tatu {
     /// Caminho do binário instalado (ver resolveBinary).
@@ -71,88 +43,92 @@ enum Tatu {
         FileManager.default.isExecutableFile(atPath: binaryPath)
     }
 
-    /// Executa e decodifica. Lê o pipe em paralelo (deadlock >64KB) e usa
-    /// convertFromSnakeCase (o CLI emite dry_run, total_freed, …).
-    static func run<T: Decodable>(_ args: [String], as type: T.Type, timeout: TimeInterval = 120) -> T? {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: binaryPath)
-        proc.arguments = args
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = Pipe()
+    static let installCommand = "curl -fsSL https://raw.githubusercontent.com/cadu/tatu/main/install.sh | bash"
+}
 
-        var data = Data()
-        var readerDone = false
-        let reader = Thread {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-            readerDone = true
+// MARK: - Execução
+
+enum TatuError: Error, Equatable {
+    case notInstalled
+    case launch(String)
+    case timeout
+    case failed(status: Int32, stderr: String)
+    case decode
+
+    /// Mensagem para a UI: a recusa do CLI, não um código.
+    var message: String {
+        switch self {
+        case .notInstalled: return "O comando tatu não está instalado."
+        case .launch(let why): return "Não deu para abrir o tatu: \(why)"
+        case .timeout: return "O tatu demorou demais e foi interrompido."
+        case .decode: return "Resposta inesperada do tatu — atualize o app e o CLI juntos."
+        case .failed(let status, let stderr):
+            let line = stderr
+                .split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .last { !$0.isEmpty }
+            guard var line else { return "O tatu terminou com erro (código \(status))." }
+            if line.hasPrefix("error: ") { line.removeFirst("error: ".count) }
+            return line
         }
-        reader.start()
-
-        do { try proc.run() } catch { return nil }
-        guard waitExit(proc, timeout: timeout) else {
-            proc.terminate()
-            return nil
-        }
-        guard proc.terminationStatus == 0 else { return nil }
-        while !readerDone { Thread.sleep(forTimeInterval: 0.05) }
-
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try? decoder.decode(T.self, from: data)
-    }
-
-    private static func waitExit(_ proc: Process, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while proc.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        return !proc.isRunning
     }
 }
 
-// MARK: - Watch NDJSON (status --watch)
+/// Fronteira com o processo: a store só conhece isto (testes injetam).
+protocol TatuRunning: Sendable {
+    func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError>
+}
 
-/// Consome o stream `status --watch --interval Ns`: uma linha JSON por
-/// snapshot. Degrada silenciosamente se o binário não existir.
-final class StatusWatcher: ObservableObject {
-    @Published var snapshot: StatusSnapshotDTO?
-    private var proc: Process?
-
-    func start(interval: TimeInterval = 3) {
-        stop()
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: Tatu.binaryPath)
-        p.arguments = ["status", "--watch", "--interval", String(format: "%.0fs", interval), "--json"]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        p.standardInput = Pipe()
-
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else {
-                handle.readabilityHandler = nil
-                return
-            }
-            // NDJSON: decodifica linhas completas
-            if let nl = chunk.range(of: Data([0x0A])) {
-                let line = chunk[..<nl.lowerBound]
-                if let snap = try? decoder.decode(StatusSnapshotDTO.self, from: line) {
-                    DispatchQueue.main.async { self.snapshot = snap }
-                }
+/// Roda o binário fora da main thread: pipes lidos em paralelo (sem
+/// deadlock >64KB), sem polling, stdin fechado e NÃO-TTY — se algum dia um
+/// comando sair sem --yes/--dry-run, o portão do CLI recusa em vez de
+/// esperar um "SIM" que nunca vem.
+struct ProcessRunner: TatuRunning {
+    func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError> {
+        let path = Tatu.binaryPath
+        guard FileManager.default.isExecutableFile(atPath: path) else { return .failure(.notInstalled) }
+        return await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(returning: Self.runBlocking(path: path, args: args, timeout: timeout))
             }
         }
-        do { try p.run() } catch { return }
-        proc = p
     }
 
-    func stop() {
-        proc?.terminate()
-        proc = nil
-    }
+    private final class Box: @unchecked Sendable { var data = Data(); var timedOut = false }
 
-    deinit { stop() }
+    private static func runBlocking(path: String, args: [String], timeout: TimeInterval) -> Result<Data, TatuError> {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        let out = Pipe(), err = Pipe(), input = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        p.standardInput = input
+        do { try p.run() } catch { return .failure(.launch(error.localizedDescription)) }
+        input.fileHandleForWriting.closeFile()
+
+        let stdout = Box(), stderr = Box(), state = Box()
+        let group = DispatchGroup()
+        for (pipe, box) in [(out, stdout), (err, stderr)] {
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                box.data = pipe.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+        }
+        let killer = DispatchWorkItem {
+            if p.isRunning { state.timedOut = true; p.terminate() }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+        p.waitUntilExit()
+        killer.cancel()
+        group.wait()
+
+        if state.timedOut { return .failure(.timeout) }
+        guard p.terminationStatus == 0 else {
+            return .failure(.failed(status: p.terminationStatus,
+                                    stderr: String(decoding: stderr.data, as: UTF8.self)))
+        }
+        return .success(stdout.data)
+    }
 }

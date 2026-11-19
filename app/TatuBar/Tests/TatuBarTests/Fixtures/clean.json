@@ -1,0 +1,67 @@
+{
+ "dry_run": true,
+ "plan": [
+  {
+   "target": {
+    "id": "yarn-cache",
+    "kind": "dev-cache",
+    "label": "Yarn cache",
+    "path": "~/Library/Caches/Yarn",
+    "trash": false
+   },
+   "size": 14604662887,
+   "files": 565102,
+   "mod_time": "2026-11-19T17:31:52.967703515-03:00"
+  },
+  {
+   "target": {
+    "id": "user-cache",
+    "kind": "user-cache",
+    "label": "User app cache",
+    "path": "~/Library/Caches",
+    "trash": false
+   },
+   "size": 4045340754,
+   "files": 13095,
+   "mod_time": "2026-11-19T19:47:25.286329147-03:00"
+  },
+  {
+   "target": {
+    "id": "npm-cache",
+    "kind": "dev-cache",
+    "label": "npm cache",
+    "path": "~/Library/Caches/npm",
+    "trash": false
+   },
+   "size": 0,
+   "files": 0,
+   "mod_time": "0001-01-01T00:00:00Z"
+  },
+  {
+   "target": {
+    "id": "arc-cache",
+    "kind": "browser",
+    "label": "Arc cache",
+    "path": "~/Library/Caches/Arc",
+    "trash": false
+   },
+   "size": 0,
+   "files": 0,
+   "whitelisted": true
+  },
+  {
+   "target": {
+    "id": "evil",
+    "kind": "user-cache",
+    "label": "Evil",
+    "path": "~/Documents",
+    "trash": false
+   },
+   "size": 0,
+   "files": 0,
+   "error": "refused: path is protected or outside allowed roots"
+  }
+ ],
+ "total_freed": 29978834260,
+ "freed_by_target": {}
+}

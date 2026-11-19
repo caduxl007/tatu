@@ -33,10 +33,21 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   vez de varrer `~/Library`/`~/Documents` atrás de `build`/`dist`.
 
 ### Added
+- App de menu bar redesenhado: navegação Início → Caches · Projetos ·
+  Apps removidos · Histórico; `purge` e `uninstall --leftovers` no app,
+  cada um com prévia, consequência escrita e confirmação inline em dois
+  passos (só com prévia de menos de 5 min — ADR-018); histórico de
+  operações dentro do app (prévias escondidas por padrão); medidor de
+  disco "carapaça"; Liquid Glass no macOS 26 com fallback de material;
+  claro/escuro, Reduce Motion, VoiceOver e atalhos (⌘R, ⌘[, Esc).
 - `purge.ExecuteRoots` (lib): executa contra as mesmas raízes injetadas
   em `DiscoverRoots`; `core.ValidatePurgeRoot`, `core.PurgeArtifactNames`.
 
 ### Changed
+- App de menu bar: abre instantâneo (prévias em cache, inclusive entre
+  execuções) e só re-mede o que passou de 10 min, em paralelo; sem
+  processo persistente (`status --watch` saiu: RAM não é algo que o tatu
+  limpa). Requer macOS 14+.
 - `uninstall --leftovers` ~9x mais rápido (10,9s → 1,2s numa máquina
   real): o inventário de apps instalados só lê Info.plist, sem medir
   bundles nem listar processos.

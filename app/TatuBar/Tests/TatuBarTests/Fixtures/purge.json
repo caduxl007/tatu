@@ -1,0 +1,35 @@
+{
+ "dry_run": true,
+ "older_than": "1w",
+ "artifacts": [
+  {
+   "project": "~/www/acme/web",
+   "name": "node_modules",
+   "path": "/Users/teste/www/acme/web/node_modules",
+   "size": 1145829846,
+   "files": 77167,
+   "idle": 1383249786641382,
+   "eligible": true
+  },
+  {
+   "project": "~/www/acme/loja",
+   "name": ".turbo",
+   "path": "/Users/teste/www/acme/loja/.turbo",
+   "size": 1068895108,
+   "files": 12,
+   "idle": 8234376012499572,
+   "eligible": true
+  },
+  {
+   "project": "~/code/demo",
+   "name": ".build",
+   "path": "/Users/teste/code/demo/.build",
+   "size": 218027143,
+   "files": 2549,
+   "idle": 382547326279,
+   "eligible": false,
+   "reason": "active (younger than threshold)"
+  }
+ ],
+ "total": 9816298636
+}

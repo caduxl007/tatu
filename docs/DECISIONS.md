@@ -323,6 +323,36 @@ e `node_modules` ignorado elegível no mesmo repo; `dist` adicionado ao
 index depois do preview não é apagado. Smoke real: 79 elegíveis antes e
 depois, sem custo de tempo mensurável.
 
+## ADR-018 — App de menu bar: três superfícies, ação só com prévia fresca (2026-11-19)
+
+**Contexto:** o app só fazia `clean`, re-medindo tudo a cada abertura
+(`clean --dry-run` leva ~45 s numa máquina dev real) e confirmando com um
+`confirmationDialog` sem relação de tempo com a prévia. O redesign leva
+`purge` e `uninstall --leftovers` para o app.
+
+**Decisões:**
+1. **O app continua sem deletar nada**: chama o CLI, que mantém todos os
+   guardas (ADR-010/011/016/017). Ações no app = `clean --yes`,
+   `purge --yes --older-than X`, `uninstall --leftovers --yes`.
+2. **Ação só com prévia FRESCA (< 5 min)** e confirmação inline em dois
+   passos. O CLI re-descobre no momento de agir; uma prévia de meia hora
+   não é o que o usuário está aprovando. Prévia velha → o botão vira
+   "Atualizar prévia". Regra na store (`TatuStore.canAct`), testada com
+   mutação (`StoreTests`).
+3. **Confirmar arma após 0,6 s** (duplo clique não atravessa) e expira em
+   10 s; mudar a prévia cancela a confirmação em aberto.
+4. **Prévias em cache** (memória + `~/Library/Caches/TatuBar/previews`)
+   pintam a UI na hora; vindas do disco são velhas por definição, então
+   re-medem e nunca autorizam ação. Re-medição só passados 10 min.
+5. **Processo do CLI com stdin NÃO-TTY e fechado**: se um comando sair sem
+   `--yes`/`--dry-run`, o portão do CLI recusa em vez de esperar "SIM".
+6. **Vidro só na camada de controle**, atrás de `Glass.swift` (SDK do
+   macOS 26 compila o Liquid Glass; anteriores usam material). macOS 14+.
+
+**Trade-off:** cada abertura com prévia velha grava dry-runs no oplog
+(ADR-004 registra prévias). Mitigado pelo limiar de 10 min; um modo de
+prévia sem log exigiria rever o ADR-004 e a regra 9.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

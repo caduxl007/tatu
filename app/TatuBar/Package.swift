@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "TatuBar",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     targets: [
         .executableTarget(
             name: "TatuBar",
@@ -12,7 +12,8 @@ let package = Package(
         .testTarget(
             name: "TatuBarTests",
             dependencies: ["TatuBar"],
-            path: "Tests/TatuBarTests"
+            path: "Tests/TatuBarTests",
+            resources: [.copy("Fixtures")]
         )
     ]
 )

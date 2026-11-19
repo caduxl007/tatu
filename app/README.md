@@ -1,6 +1,6 @@
 # TatuBar (menu bar app)
 
-App SwiftUI (macOS 13+) que vive na barra de menus e consome o binário
+App SwiftUI (macOS 14+) que vive na barra de menus e consome o binário
 `tatu` via JSON — o app nunca deleta nada por conta própria.
 
 ## Build & run
@@ -16,14 +16,48 @@ Sem `TATU_BIN`, o app usa o binário instalado mais recente entre
 `~/.local/bin`, `/opt/homebrew/bin` e `/usr/local/bin` — reinstalar em
 qualquer um deles passa a valer. Testes: `swift test` em `app/TatuBar`.
 
+## Telas
+
+Início (disco + o que volta com segurança) → Caches · Projetos · Apps
+removidos · Histórico. Cada seção mostra a prévia do CLI e tem UMA ação,
+com a consequência escrita na barra (apaga para sempre / vai para a
+Lixeira). Atalhos: ⌘R atualiza, ⌘[ volta, Esc cancela a confirmação.
+
+## Design
+
+- **Liquid Glass (macOS 26)** só na camada de controle que flutua sobre o
+  conteúdo — botões e barra de ação; listas e o medidor são conteúdo e
+  nunca levam vidro. Tudo passa por `Glass.swift`: compila o vidro de
+  verdade com o SDK do macOS 26 (Xcode 26, `#if compiler(>=6.2)`) e cai
+  num fallback de material em SDKs/sistemas anteriores.
+- **Carapaça:** o medidor de disco tem as 9 cintas do tatu-galinha — casco
+  = usado, placas claras = recuperável, trilho = livre.
+- **Paleta do mascote** (`Theme.swift`): ferrugem para ações permanentes,
+  ardósia para as reversíveis (Lixeira). Texto usa cores do sistema.
+- **Confirmação inline:** o botão principal vira [Cancelar | Confirmar]
+  (morph de vidro); confirmar só arma após 0,6 s e expira em 10 s.
+
 ## Contrato com o CLI
 
-- **Preview-first (ADR-003 na UI):** o botão de limpeza só existe depois
-  do preview carregado, e `--yes` só é enviado após o `confirmationDialog`
-  nativo — o app não tem como pular a revisão.
-- **Live status:** `status --watch` NDJSON alimenta o header (disco/RAM).
-- **Decoder:** `convertFromSnakeCase` (o CLI emite `dry_run`, `total_freed`…).
+- **Preview-first e prévia fresca (ADR-018):** `--yes` só sai com uma
+  prévia de menos de 5 min, confirmada na barra. Prévia velha vira o botão
+  "Atualizar prévia".
+- **Desempenho:** prévias em cache em memória e em
+  `~/Library/Caches/TatuBar/previews` (pintam na hora ao abrir; chegam
+  velhas, então re-medem em segundo plano e nunca autorizam ação); só o que
+  passou de 10 min é re-medido; seções em paralelo; nenhum processo
+  persistente.
+- **Decoder:** `convertFromSnakeCase`; arrays `null` do Go viram vazios.
+  `Tests/TatuBarTests/Fixtures` são saídas reais do CLI — mudou o JSON,
+  quebra o teste.
+- Erro do CLI aparece com a mensagem dele (stderr), não como "falhou".
 - Sem binário instalado, o app mostra como instalar em vez de falhar mudo.
+
+## Screenshots em dev
+
+Só em build de debug: `TATU_BAR_PREVIEW=<home|caches|projects|orphans|history|confirm|missing>`
+`TATU_BAR_SCHEME=<light|dark>` `TATU_BAR_SHOT=/caminho.png` abre a tela
+numa janela fora da área visível, espera os dados e salva a captura.
 
 ## Distribuição (futuro)
 

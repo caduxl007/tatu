@@ -5,9 +5,11 @@ struct TatuBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
 
     var body: some Scene {
-        MenuBarExtra("TatuBar", systemImage: "sparkles") {
+        MenuBarExtra {
             MenuContentView()
-                .frame(width: 340)
+                .frame(width: 360)
+        } label: {
+            Image(nsImage: TatuIcon.menuBar) // tatu em template: adapta ao tema
         }
         .menuBarExtraStyle(.window)
     }

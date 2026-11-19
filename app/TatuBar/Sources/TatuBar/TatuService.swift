@@ -6,6 +6,7 @@ struct CleanPlanDTO: Decodable {
     struct PlanItem: Decodable {
         struct Target: Decodable {
             let id: String
+            let kind: String
             let label: String
             let path: String
         }

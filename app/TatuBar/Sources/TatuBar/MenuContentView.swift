@@ -5,33 +5,18 @@ struct MenuContentView: View {
     @State private var plan: CleanPlanDTO?
     @State private var working = false
     @State private var lastResult: String?
+    @State private var lastResultGood = true
     @State private var showConfirm = false
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             header
-            Divider()
-
             if !Tatu.isInstalled {
                 notInstalled
-            } else if working {
-                ProgressView("Escaneando…")
-                    .frame(maxWidth: .infinity, alignment: .center)
-            } else if let plan {
-                planList(plan)
-                actions(plan)
             } else {
-                Button("Escanear") { refresh() }
-                    .frame(maxWidth: .infinity)
+                statusCards
+                planSection
             }
-
-            if let lastResult {
-                Text(lastResult)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Divider()
             footer
         }
         .padding(14)
@@ -42,120 +27,165 @@ struct MenuContentView: View {
         .onDisappear { watcher.stop() }
         .confirmationDialog("Limpar de verdade?",
                             isPresented: $showConfirm, titleVisibility: .visible) {
-            Button("Limpar \(ByteCountFormatter.string(fromByteCount: plan?.totalFreed ?? 0, countStyle: .file))", role: .destructive) {
+            Button("Limpar \(Self.humanBytes(plan?.totalFreed ?? 0))", role: .destructive) {
                 runClean()
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Os itens do preview serão deletados. Caches rebuildáveis; a Lixeira não é usada. Revise com `tatu clean --dry-run` se em dúvida.")
+            Text("Os itens do preview serão deletados (caches rebuildáveis, sem Lixeira). Em dúvida, revise `tatu clean --dry-run`.")
         }
     }
 
-    // MARK: Header (live via status --watch)
+    // MARK: - Header (mascote + identidade + host)
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                if let disk = watcher.snapshot?.disks.first {
-                    Text("Disco \(String(format: "%.0f%%", disk.usedPercent))")
-                        .font(.headline)
-                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(disk.freeBytes), countStyle: .file)) livres")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Disco —").font(.headline).foregroundStyle(.secondary)
-                }
+        HStack(spacing: 10) {
+            Image(nsImage: TatuIcon.colorful)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 44, height: 33)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("tatu").font(.system(size: 16, weight: .bold, design: .rounded))
+                Text(watcher.snapshot?.host ?? "limpeza segura para macOS")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Spacer()
-            if let mem = watcher.snapshot?.memory {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("RAM \(String(format: "%.0f%%", mem.usedPercent))").font(.headline)
-                    Text(watcher.snapshot?.host ?? "").font(.caption2).foregroundStyle(.secondary)
-                }
+            if working {
+                ProgressView().controlSize(.small)
             }
         }
     }
 
     private var notInstalled: some View {
         VStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.yellow)
-            Text("binário tatu não encontrado")
-                .font(.callout)
-            Text("instale com curl -fsSL …/install.sh | bash\nou defina TATU_BIN")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.yellow)
+            Text("binário tatu não encontrado").font(.callout)
+            Text("curl -fsSL …/install.sh | bash\nou defina TATU_BIN")
+                .font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity).padding(.vertical, 12)
     }
 
-    // MARK: Lista do plano (preview)
+    // MARK: - Gauges de disco/RAM (live)
 
-    private func planList(_ plan: CleanPlanDTO) -> some View {
-        VStack(spacing: 4) {
-            ForEach(plan.plan.filter { $0.error == nil && $0.size > 0 }, id: \.target.id) { item in
-                HStack {
-                    Text(item.target.label).lineLimit(1)
-                    Spacer()
-                    Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .font(.callout)
-            }
-            if plan.plan.contains(where: { $0.error != nil }) {
-                Text("± itens recusados ficam de fora (fail-closed)")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func actions(_ plan: CleanPlanDTO) -> some View {
+    private var statusCards: some View {
         HStack(spacing: 8) {
-            Button {
-                refresh()
-            } label: {
-                Label("Reescanear", systemImage: "arrow.clockwise")
-            }
-            Spacer()
-            Button {
-                runPreview()
-            } label: {
-                Label("Preview", systemImage: "eye")
-            }
-            Button {
-                showConfirm = true
-            } label: {
-                Label(
-                    ByteCountFormatter.string(fromByteCount: plan.totalFreed, countStyle: .file),
-                    systemImage: "trash"
+            if let disk = watcher.snapshot?.disks.first {
+                gaugeCard(
+                    title: "Disco",
+                    value: disk.usedPercent,
+                    detail: "\(Self.humanBytes(Int64(disk.freeBytes))) livres"
                 )
             }
-            .tint(.red)
-            .disabled(plan.totalFreed == 0)
+            if let mem = watcher.snapshot?.memory {
+                gaugeCard(title: "RAM", value: mem.usedPercent, detail: pct(mem.usedPercent))
+            }
         }
-        .controlSize(.small)
+    }
+
+    private func gaugeCard(title: String, value: Double, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(pct(value)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            ProgressView(value: min(value, 100) / 100)
+                .tint(Self.usageTint(value))
+            Text(detail).font(.caption2).foregroundStyle(.tertiary)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5)))
+    }
+
+    // MARK: - Plano (preview)
+
+    private var planSection: some View {
+        VStack(spacing: 8) {
+            if let plan {
+                VStack(spacing: 5) {
+                    ForEach(plan.plan.filter { $0.error == nil && $0.size > 0 }, id: \.target.id) { item in
+                        row(item)
+                    }
+                    if plan.plan.contains(where: { $0.error != nil }) {
+                        Text("± itens recusados ficam de fora (fail-closed)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5)))
+
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(Self.humanBytes(plan.totalFreed))
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text(plan.totalFreed > 0 ? "elegíveis" : "nada a limpar")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        refresh()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .help("Reescanear")
+                    Button {
+                        showConfirm = true
+                    } label: {
+                        Label("Limpar", systemImage: "trash")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(plan.totalFreed == 0 || working)
+                }
+            } else if !working {
+                Button("Escanear") { refresh() }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+            }
+
+            if let lastResult {
+                HStack(spacing: 4) {
+                    Image(systemName: lastResultGood ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .foregroundStyle(lastResultGood ? .green : .red)
+                    Text(lastResult)
+                }
+                .font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func row(_ item: CleanPlanDTO.PlanItem) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(Self.kindColor(item.target.kind))
+                .frame(width: 6, height: 6)
+            Text(item.target.label).font(.callout).lineLimit(1)
+            Spacer()
+            Text(Self.humanBytes(item.size))
+                .font(.callout).monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var footer: some View {
         HStack {
-            Button("History") { openHistory() }
-                .buttonStyle(.link)
-                .controlSize(.small)
+            Button("histórico") { openHistory() }
+                .buttonStyle(.link).controlSize(.small)
             Spacer()
-            Button("Sair") { NSApplication.shared.terminate(nil) }
-                .buttonStyle(.link)
-                .controlSize(.small)
+            Button("sair") { NSApplication.shared.terminate(nil) }
+                .buttonStyle(.link).controlSize(.small)
                 .foregroundStyle(.secondary)
         }
     }
 
-    // MARK: Ações
+    // MARK: - Ações
 
-    /// O app NUNCA dispara limpeza sem o usuário ter visto o preview:
-    /// --yes só sai depois do confirmationDialog (ADR-003 no lado da UI).
     private func refresh() {
         working = true
         lastResult = nil
@@ -164,28 +194,31 @@ struct MenuContentView: View {
             DispatchQueue.main.async {
                 self.plan = p
                 self.working = false
+                if p == nil {
+                    self.lastResult = "falha ao planejar — veja o terminal"
+                    self.lastResultGood = false
+                }
             }
         }
     }
 
-    private func runPreview() { refresh() }
-
+    /// --yes só sai depois do confirmationDialog (preview-first na UI).
     private func runClean() {
-        guard let plan else { return }
         working = true
         DispatchQueue.global().async {
             let p = Tatu.run(["clean", "--yes", "--json"], as: CleanPlanDTO.self, timeout: 600)
             DispatchQueue.main.async {
                 self.working = false
                 if let p {
-                    self.lastResult = "Liberado \(ByteCountFormatter.string(fromByteCount: p.totalFreed, countStyle: .file))"
+                    self.lastResult = "liberado \(Self.humanBytes(p.totalFreed))"
+                    self.lastResultGood = true
                     self.plan = p
                 } else {
-                    self.lastResult = "Falha na limpeza — veja tatu history"
+                    self.lastResult = "falha na limpeza — veja tatu history"
+                    self.lastResultGood = false
                 }
             }
         }
-        _ = plan
     }
 
     private func openHistory() {
@@ -193,5 +226,30 @@ struct MenuContentView: View {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-a", "Terminal", Tatu.binaryPath, "history"]
         try? p.run()
+    }
+
+    // MARK: - Formatação
+
+    static func humanBytes(_ b: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: b, countStyle: .file)
+    }
+
+    private func pct(_ v: Double) -> String { String(format: "%.0f%%", v) }
+
+    static func usageTint(_ v: Double) -> Color {
+        switch v {
+        case ..<60: return .green
+        case ..<85: return .orange
+        default: return .red
+        }
+    }
+
+    static func kindColor(_ kind: String) -> Color {
+        switch kind {
+        case "dev-cache": return .orange
+        case "browser": return .blue
+        case "logs": return .purple
+        default: return .gray
+        }
     }
 }

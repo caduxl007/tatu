@@ -16,6 +16,9 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   conferem com o bundle no disco. `uninstall --leftovers` revalida cada
   órfão com o mesmo predicado da busca: caminho forjado, `com.apple.*`,
   helper ou app reinstalado desde o preview ficam (também no dry-run).
+- CLI: a confirmação lia só a primeira palavra (`fmt.Scanln`), então
+  "SIM lixo" confirmava. Agora os 5 comandos destrutivos usam um único
+  portão que exige a linha exatamente `SIM`.
 - `purge`: `core.PurgeRemove` apagava qualquer diretório fora dos
   prefixos SIP — inclusive o próprio home. Agora só aceita diretório real
   com nome de artifact (`node_modules`, `target`…), fora de `~/Library` e

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
@@ -67,6 +68,32 @@ func main() {
 
 // Version é atualizado no release (ldflags -X).
 var Version = "dev"
+
+// confirmReal é o portão de modo real (regra 1 / ADR-003) de TODO comando
+// destrutivo: --dry-run e --yes passam direto; sem TTY recusa; num TTY só
+// "SIM" exato confirma.
+func confirmReal(cmd, prompt string, dryRun, yes bool) error {
+	fi, err := os.Stdin.Stat()
+	tty := err == nil && fi.Mode()&os.ModeCharDevice != 0
+	return confirmGate(os.Stdin, tty, os.Stdout, cmd, prompt, dryRun, yes)
+}
+
+// confirmGate é confirmReal com entrada/saída injetadas. Lê a LINHA
+// inteira: fmt.Scanln lia só a primeira palavra e "SIM lixo" confirmava.
+func confirmGate(in io.Reader, tty bool, out io.Writer, cmd, prompt string, dryRun, yes bool) error {
+	if dryRun || yes {
+		return nil
+	}
+	if !tty {
+		return fmt.Errorf("%s: modo real exige --yes (ou --dry-run para preview). Revise o preview antes", cmd)
+	}
+	fmt.Fprintf(out, "%s\nConfirmar? [digite SIM] ", prompt)
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	if strings.TrimSpace(line) != "SIM" {
+		return fmt.Errorf("%s: abortado pelo usuário", cmd)
+	}
+	return nil
+}
 
 func usage() {
 	usageTo(os.Stderr)
@@ -183,18 +210,8 @@ func cmdClean(args []string) error {
 
 	// Portão de confirmação DEPOIS do plano: o usuário confirma vendo o
 	// que será afetado (e a whitelist já validada — fail-closed primeiro).
-	if !*dryRun && !*yes {
-		fi, statErr := os.Stdin.Stat()
-		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
-		if !isTTY {
-			return fmt.Errorf("clean: modo real exige --yes (ou --dry-run para preview). Nunca rode limpeza real sem revisar o preview antes")
-		}
-		fmt.Printf("⚠  Isso vai DELETAR os itens acima (%s no total). Revise `tatu clean --dry-run` antes.\nConfirmar? [digite SIM] ", ui.HumanBytes(planTotal(plan)))
-		var answer string
-		fmt.Scanln(&answer)
-		if answer != "SIM" {
-			return fmt.Errorf("clean: abortado pelo usuário")
-		}
+	if err := confirmReal("clean", fmt.Sprintf("⚠  Isso vai DELETAR os itens acima (%s no total). Revise `tatu clean --dry-run` antes.", ui.HumanBytes(planTotal(plan))), *dryRun, *yes); err != nil {
+		return err
 	}
 
 	log, err := core.NewOpLog()
@@ -421,23 +438,12 @@ func runInteractiveUninstall(withData, dryRun, yes, asJSON bool) error {
 
 // runBatch revisa e executa um plano múltiplo.
 func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
-	if !dryRun && !yes {
-		fi, statErr := os.Stdin.Stat()
-		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
-		if !isTTY {
-			return fmt.Errorf("uninstall: modo real exige --yes (ou --dry-run para preview)")
-		}
-		var names []string
-		for _, p := range pm.Plans {
-			names = append(names, p.App.Name)
-		}
-		fmt.Printf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.\nConfirmar? [digite SIM] ",
-			len(names), strings.Join(names, ", "))
-		var answer string
-		fmt.Scanln(&answer)
-		if answer != "SIM" {
-			return fmt.Errorf("uninstall: abortado pelo usuário")
-		}
+	var names []string
+	for _, p := range pm.Plans {
+		names = append(names, p.App.Name)
+	}
+	if err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.", len(names), strings.Join(names, ", ")), dryRun, yes); err != nil {
+		return err
 	}
 
 	log, err := core.NewOpLog()
@@ -515,18 +521,8 @@ func runOrphans(dryRun, yes, asJSON bool) error {
 		sp.Stop()
 	}
 
-	if !dryRun && !yes {
-		fi, statErr := os.Stdin.Stat()
-		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
-		if !isTTY {
-			return fmt.Errorf("uninstall --leftovers: modo real exige --yes (ou --dry-run para preview)")
-		}
-		fmt.Printf("⚠  Mover %d leftovers órfãos para a Lixeira?\nConfirmar? [digite SIM] ", len(orphans))
-		var answer string
-		fmt.Scanln(&answer)
-		if answer != "SIM" {
-			return fmt.Errorf("uninstall: abortado pelo usuário")
-		}
+	if err := confirmReal("uninstall --leftovers", fmt.Sprintf("⚠  Mover %d leftovers órfãos para a Lixeira?", len(orphans)), dryRun, yes); err != nil {
+		return err
 	}
 
 	log, err := core.NewOpLog()
@@ -569,18 +565,8 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 	if err != nil {
 		return err
 	}
-	if !dryRun && !yes {
-		fi, statErr := os.Stdin.Stat()
-		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
-		if !isTTY {
-			return fmt.Errorf("uninstall: modo real exige --yes (ou --dry-run para preview)")
-		}
-		fmt.Printf("⚠  Desinstalar %s (%s) — vai para a Lixeira.\nConfirmar? [digite SIM] ", plan.App.Name, plan.App.BundleID)
-		var answer string
-		fmt.Scanln(&answer)
-		if answer != "SIM" {
-			return fmt.Errorf("uninstall: abortado pelo usuário")
-		}
+	if err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %s (%s) — vai para a Lixeira.", plan.App.Name, plan.App.BundleID), dryRun, yes); err != nil {
+		return err
 	}
 
 	log, err := core.NewOpLog()
@@ -689,18 +675,8 @@ func cmdPurge(args []string) error {
 		return err
 	}
 
-	if !*dryRun && !*yes {
-		fi, statErr := os.Stdin.Stat()
-		isTTY := statErr == nil && fi.Mode()&os.ModeCharDevice != 0
-		if !isTTY {
-			return fmt.Errorf("purge: modo real exige --yes (ou --dry-run para preview)")
-		}
-		fmt.Printf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts elegíveis (idle > %s).\nRevise `tatu purge --dry-run` antes.\nConfirmar? [digite SIM] ", durString(time.Duration(olderThan)))
-		var answer string
-		fmt.Scanln(&answer)
-		if answer != "SIM" {
-			return fmt.Errorf("purge: abortado pelo usuário")
-		}
+	if err := confirmReal("purge", fmt.Sprintf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts elegíveis (idle > %s).\nRevise `tatu purge --dry-run` antes.", durString(time.Duration(olderThan))), *dryRun, *yes); err != nil {
+		return err
 	}
 
 	log, err := core.NewOpLog()

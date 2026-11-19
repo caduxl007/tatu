@@ -63,7 +63,9 @@ enum TatuIcon {
                 for dy in 0..<pixel {
                     for dx in 0..<pixel {
                         let px = x * pixel + dx
-                        let py = (rows - 1 - y) * pixel + dy // origem no canto inferior
+                        // buffer do CGContext: primeira linha em memória JÁ é
+                        // o topo da imagem — sem flip (o flip deixava de cabeça pra baixo)
+                        let py = y * pixel + dy
                         let i = (py * w + px) * 4
                         buf[i] = rgb.r; buf[i + 1] = rgb.g; buf[i + 2] = rgb.b; buf[i + 3] = 255
                     }

@@ -248,9 +248,9 @@ func spotlightBundleIDs() []string {
 // listApps lista bundles com Info.plist válido; measure=false pula a
 // medição de tamanho e o estado de execução.
 func listApps(ctx context.Context, roots []string, measure bool) []App {
-	running := map[string]bool{}
+	var procs processSnapshot
 	if measure {
-		running = runningSet()
+		procs = takeSnapshot()
 	}
 
 	type slot struct {
@@ -306,7 +306,7 @@ func listApps(ctx context.Context, roots []string, measure bool) []App {
 				Executable: executable,
 				Path:       c.path,
 				Size:       size,
-				Running:    running[executable],
+				Running:    measure && procs.running(c.path, executable),
 			}, true}
 		}(i, c)
 	}
@@ -321,23 +321,58 @@ func listApps(ctx context.Context, roots []string, measure bool) []App {
 	return apps
 }
 
-// runningSet lê a lista de processos UMA vez e indexa por nome do
-// executável (basename do comm). Match por igualdade exata de string —
-// nunca regex (o bundle controla CFBundleExecutable).
-func runningSet() map[string]bool {
-	set := map[string]bool{}
+// ProcessPaths lista o caminho do executável de cada processo (`ps -axo
+// comm=` no macOS dá o caminho completo). Variável para testes herméticos.
+var ProcessPaths = func() ([]string, error) {
 	out, err := exec.Command("ps", "-axo", "comm=").Output()
 	if err != nil {
-		return set
+		return nil, err
 	}
+	var paths []string
 	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+		if line = strings.TrimSpace(line); line != "" {
+			paths = append(paths, line)
 		}
-		set[filepath.Base(line)] = true
 	}
-	return set
+	return paths, nil
+}
+
+// processSnapshot: a lista de processos lida UMA vez por operação.
+type processSnapshot struct {
+	paths []string
+	err   error
+}
+
+func takeSnapshot() processSnapshot {
+	paths, err := ProcessPaths()
+	return processSnapshot{paths, err}
+}
+
+// running é fail-closed: lista indisponível = "pode estar rodando". Conta
+// qualquer processo executando de DENTRO do bundle (helpers, login items,
+// app sem CFBundleExecutable) e, por compatibilidade, o executável pelo
+// nome exato (igualdade de string, nunca regex — o bundle controla o nome).
+func (ps processSnapshot) running(appPath, executable string) bool {
+	if ps.err != nil {
+		return true
+	}
+	for _, p := range ps.paths {
+		if executable != "" && filepath.Base(p) == executable {
+			return true
+		}
+		if underFold(p, appPath) {
+			return true
+		}
+	}
+	return false
+}
+
+// underFold: p está sob dir, sem caixa. Caminhos do `ps` e dos bundles já
+// são canônicos — dispensa o os.Stat por ancestral do core.PathWithin
+// (centenas de processos × cada app).
+func underFold(p, dir string) bool {
+	dir = strings.TrimSuffix(dir, "/") + "/"
+	return len(p) >= len(dir) && strings.EqualFold(p[:len(dir)], dir)
 }
 
 // leftoverCandidates define onde procurar e com qual evidência.
@@ -419,9 +454,11 @@ type Plan struct {
 
 // PlanUninstall monta o plano para um bundle ID.
 func PlanUninstall(bundleID string, withData bool) (*Plan, error) {
-	for _, a := range ListApps() {
+	apps := ListApps()
+	for _, a := range apps {
 		if a.BundleID == bundleID {
-			return planForApp(a, withData), nil
+			// mesmo caminho do batch: sibling guard vale para TODO --with-data
+			return PlanMultiOfApps(apps, []string{bundleID}, withData).Plans[0], nil
 		}
 	}
 	return nil, fmt.Errorf("%w: bundle ID %q não está em %s", ErrAppNotFound, bundleID, strings.Join(AppsRoots, ", "))
@@ -431,7 +468,7 @@ func PlanUninstall(bundleID string, withData bool) (*Plan, error) {
 func planForApp(a App, withData bool) *Plan {
 	p := &Plan{App: a, BundleBytes: a.Size, WithData: withData}
 	if a.Running {
-		p.Refusal = "app está em execução — feche-o antes de desinstalar"
+		p.Refusal = "app (ou um processo de dentro dele) está em execução, ou não deu para verificar — feche-o antes de desinstalar"
 	}
 	if !strings.HasSuffix(a.Path, ".app") || !underAppsRoot(a.Path) {
 		p.Refusal = "bundle fora das raízes de apps conhecidas"
@@ -480,7 +517,7 @@ func validateForExecute(p *Plan) error {
 	if bundleID != p.App.BundleID || strings.TrimSuffix(filepath.Base(p.App.Path), ".app") != p.App.Name {
 		return fmt.Errorf("plano não confere com o bundle no disco (%q, %q)", bundleID, filepath.Base(p.App.Path))
 	}
-	if executable != "" && runningSet()[executable] {
+	if takeSnapshot().running(p.App.Path, executable) {
 		return fmt.Errorf("%s passou a rodar depois do plano — feche-o antes de desinstalar", p.App.Name)
 	}
 	if !p.WithData {

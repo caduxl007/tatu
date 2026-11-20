@@ -1,6 +1,7 @@
 package uninstall
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,4 +110,73 @@ func TestExecuteRefusesPlanNotMatchingBundle(t *testing.T) {
 	}
 	assertExists(t, appDir)
 	assertExists(t, victim)
+}
+
+func withProcesses(t *testing.T, paths []string, err error) {
+	t.Helper()
+	orig := ProcessPaths
+	ProcessPaths = func() ([]string, error) { return paths, err }
+	t.Cleanup(func() { ProcessPaths = orig })
+}
+
+// Detecção de app aberto falhava ABERTA: helper/login item rodando de
+// dentro do bundle não contava, plist sem CFBundleExecutable pulava a
+// checagem, e `ps` falhando = "nada rodando".
+func TestRunningDetectionFailsClosed(t *testing.T) {
+	home := newHome(t)
+	app := fakeApp(t, home, "Tool", "io.cadu.tool", "Tool")
+	helper := filepath.Join(app, "Contents", "Library", "LoginItems", "Helper.app", "Contents", "MacOS", "Helper")
+	noExec := filepath.Join(home, "Applications", "Bare.app")
+	writePlist(t, filepath.Join(noExec, "Contents", "Info.plist"), "io.cadu.bare")
+
+	cases := []struct {
+		name, id string
+		procs    []string
+		err      error
+	}{
+		{"helper dentro do bundle", "io.cadu.tool", []string{"/sbin/launchd", helper}, nil},
+		{"sem CFBundleExecutable, processo do bundle", "io.cadu.bare", []string{filepath.Join(noExec, "Contents", "MacOS", "Bare")}, nil},
+		{"ps falhou", "io.cadu.tool", nil, errors.New("ps indisponível")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			withProcesses(t, c.procs, c.err)
+			plan, err := PlanUninstall(c.id, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Refusal == "" {
+				t.Fatal("deveria recusar: app em execução ou não verificável")
+			}
+			plan.Refusal = "" // plano velho/forjado: o limite da ação também checa
+			if _, err := Execute(plan, false, nil); err == nil {
+				t.Fatal("Execute deveria recusar")
+			}
+			assertExists(t, plan.App.Path)
+		})
+	}
+	withProcesses(t, []string{"/sbin/launchd"}, nil)
+	if plan, _ := PlanUninstall("io.cadu.tool", false); plan.Refusal != "" {
+		t.Fatalf("nada do bundle rodando: não deveria recusar (%s)", plan.Refusal)
+	}
+}
+
+// ADR-013 promete o sibling guard em TODO --with-data; o caminho de um app
+// só (--bundle) não tinha.
+func TestSingleUninstallHasSiblingGuard(t *testing.T) {
+	home := newHome(t)
+	withProcesses(t, nil, nil)
+	fakeApp(t, home, "Dup", "io.cadu.dup", "Dup")
+	other := t.TempDir()
+	writePlist(t, filepath.Join(other, "Dup.app", "Contents", "Info.plist"), "io.cadu.dup")
+	orig := AppsRoots
+	AppsRoots = []string{"~/Applications", other}
+	t.Cleanup(func() { AppsRoots = orig })
+	plan, err := PlanUninstall("io.cadu.dup", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.WithData {
+		t.Fatal("outra cópia instalada: dados pessoais têm que ficar")
+	}
 }

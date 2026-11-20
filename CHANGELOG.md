@@ -6,6 +6,12 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `uninstall`: a detecção de app aberto falhava aberta — processo rodando
+  de dentro do bundle com outro nome (helper, login item), app sem
+  `CFBundleExecutable` ou `ps` indisponível contavam como "fechado". Agora
+  qualquer processo de dentro do bundle conta, e lista indisponível
+  recusa. Na máquina real: Claude e OpenBot abertos passaram a ser vistos.
+  O `--bundle` também ganhou o sibling guard do modo em lote.
 - `clean`: o alvo `user-logs` (`~/Library/Logs`) apagava
   `~/Library/Logs/tatu` — o operations.log. Toda limpeza real zerava o
   histórico de auditoria, e as escritas seguintes falhavam em silêncio. O

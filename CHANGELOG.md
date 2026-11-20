@@ -147,6 +147,8 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- `scan`: o prazo do `Tree` não valia dentro dos walks já iniciados (uma
+  montagem de rede travada segurava o scan para sempre, contra o ADR-005).
 - `clean`: reivindicação de subpasta só valia para filhos diretos — um
   alvo em `Caches/Google/Chrome` seria apagado junto com `Google/` pelo
   alvo amplo (latente: nenhum alvo padrão é aninhado assim).

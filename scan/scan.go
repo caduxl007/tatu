@@ -147,7 +147,7 @@ func Tree(ctx context.Context, root string, budget time.Duration) *Result {
 			if ctx.Err() != nil {
 				return
 			}
-			e := Dir(full)
+			e := DirWithSkipsProgress(ctx, full, nil, nil) // respeita o prazo DENTRO do walk (ADR-005)
 			e.IsDir = isDir
 			mu.Lock()
 			res.Entries = append(res.Entries, e)

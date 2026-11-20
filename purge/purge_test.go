@@ -372,3 +372,27 @@ func TestUntrackedUnignoredFilesInRepoAreProtected(t *testing.T) {
 		t.Fatalf("build/ ignorado pelo projeto é saída de build: %+v", a)
 	}
 }
+
+func lockDir(t *testing.T, dir string) {
+	t.Helper()
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "segredo"), []byte("x"), 0o644)
+	os.Chmod(dir, 0)
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+}
+
+// Subpasta ilegível: o scan media só a parte legível (idade e tamanho
+// errados), o artifact virava elegível e o RemoveAll parava no meio.
+// Regra 8: scan parcial nunca alimenta deleção.
+func TestPartialScanIsNeverEligible(t *testing.T) {
+	home := setup(t, "~/www")
+	nm := makeArtifact(t, filepath.Join(home, "www", "app"), "node_modules", 100, 30*24*time.Hour)
+	lockDir(t, filepath.Join(nm, "pkg-trancado"))
+	a := inspectArtifact(nm, time.Now().Add(-7*24*time.Hour))
+	if a.Eligible || !strings.Contains(a.Reason, "unverifiable") {
+		t.Fatalf("scan parcial não pode ser elegível: %+v", a)
+	}
+	if _, err := os.Stat(filepath.Join(nm, "payload.bin")); err != nil {
+		t.Fatal("nada deveria ter sido apagado")
+	}
+}

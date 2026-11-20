@@ -208,6 +208,10 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 		a.Reason = "age unverifiable"
 		return a
 	}
+	if e.Partial {
+		a.Reason = "age unverifiable (unreadable subfolders)"
+		return a
+	}
 	a.Idle = time.Since(e.ModTime)
 	if !e.ModTime.Before(cutoff) {
 		a.Reason = "active (younger than threshold)"

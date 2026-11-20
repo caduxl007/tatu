@@ -108,6 +108,7 @@ struct PurgeDTO: Decodable {
                 ("git tracking unverifiable", "git não pôde confirmar"),
                 ("contains deployment key", "contém chave de deploy"),
                 ("contains key material", "contém chave"),
+                ("age unverifiable (unreadable", "subpasta ilegível — idade não verificável"),
                 ("age unverifiable", "idade não verificável"),
             ]
             return map.first { reason.hasPrefix($0.0) }?.1 ?? reason

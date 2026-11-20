@@ -196,7 +196,7 @@ func measureEligibleChildren(root string, claims []string, olderThan time.Durati
 		}
 		ce := scan.Dir(child)
 		if de.IsDir() {
-			if !ce.ModTime.Before(cutoff) {
+			if ce.Partial || !ce.ModTime.Before(cutoff) { // mesmo predicado da execução
 				continue // ativo demais: fica
 			}
 		} else {
@@ -232,7 +232,7 @@ func childEligible(root, child string, olderThan time.Duration) bool {
 		return info.ModTime().Before(cutoff)
 	}
 	e := scan.Dir(child)
-	return e.ModTime.Before(cutoff)
+	return !e.Partial && e.ModTime.Before(cutoff) // parcial: idade não verificável
 }
 
 // nestedTargets indexa, para cada target, os caminhos absolutos dos

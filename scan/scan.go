@@ -31,6 +31,10 @@ type Entry struct {
 	IsDir   bool      `json:"is_dir"`
 	Files   int64     `json:"files"`
 	ModTime time.Time `json:"mod_time,omitempty"`
+	// Partial: alguma parte do subtree não pôde ser lida (permissão, sumiu
+	// no meio). Tamanho e idade são só da parte legível — nunca decide
+	// deleção (regra 8).
+	Partial bool `json:"partial,omitempty"`
 }
 
 // Result é o relatório de um scan.
@@ -74,7 +78,8 @@ func DirWithSkipsProgress(ctx context.Context, path string, skips []string, onPr
 			return fs.SkipAll
 		}
 		if err != nil || d == nil {
-			return nil // ignora erros: parcial é aceitável
+			e.Partial = true // medição continua, mas fica marcada
+			return nil
 		}
 		if p != path {
 			if _, ok := skip[p]; ok {

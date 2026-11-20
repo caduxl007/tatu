@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- Scan parcial nunca decide deleção (regra 8): uma subpasta ilegível fazia
+  o purge julgar idade/tamanho só pela parte legível (elegível, depois
+  exclusão pela metade) e o `clean --older-than` também. O scan agora
+  marca `partial` e o item fica.
 - `purge`: pasta com nome genérico (`build`, `dist`, `target`, `vendor`)
   sem arquivo de projeto ao lado (ex.: pacote Go `internal/build`) era
   elegível, e arquivo novo não commitado nem ignorado dentro do artifact

@@ -75,3 +75,26 @@ func TestNoOlderThanCleansEverything(t *testing.T) {
 		t.Fatalf("size = %d, want 1024", plan[0].Size)
 	}
 }
+
+// Com --older-than, a idade de um filho com subpasta ilegível não é
+// verificável: fica (regra 8), em vez de ser julgado pela parte legível.
+func TestPartialChildIsNotEligibleByAge(t *testing.T) {
+	home := newHome(t)
+	child := seedCache(t, home, "Library/Caches/App/velho", 100)
+	past := time.Now().Add(-60 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(child, "payload.bin"), past, past)
+	locked := filepath.Join(child, "trancado")
+	os.MkdirAll(locked, 0o755)
+	os.Chmod(locked, 0)
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	os.Chtimes(child, past, past)
+
+	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
+	opts := Options{OlderThan: 30 * 24 * time.Hour}
+	plan, err := PlanWithOpts(context.Background(), targets, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
+	mustExist(t, filepath.Join(child, "payload.bin"))
+}

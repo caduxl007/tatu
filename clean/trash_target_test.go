@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cadu/tatu/core"
+	"github.com/caduxl007/tatu/core"
 )
 
 // Target com Trash: true movia a RAIZ inteira para a Lixeira — levando

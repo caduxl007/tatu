@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cadu/tatu/purge"
+	"github.com/caduxl007/tatu/purge"
 )
 
 // Raiz insegura (ADR-016) não é "roots ilegíveis": a mensagem precisa

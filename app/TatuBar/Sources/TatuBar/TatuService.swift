@@ -43,7 +43,7 @@ enum Tatu {
         FileManager.default.isExecutableFile(atPath: binaryPath)
     }
 
-    static let installCommand = "curl -fsSL https://raw.githubusercontent.com/cadu/tatu/main/install.sh | bash"
+    static let installCommand = "curl -fsSL https://raw.githubusercontent.com/caduxl007/tatu/main/install.sh | bash"
 }
 
 // MARK: - Execução

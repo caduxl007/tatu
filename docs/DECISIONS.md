@@ -382,6 +382,26 @@ terceiros é superfície de ataque (mesma lição do `Info.plist`, ADR-015).
 **Testes que travam:** `purge/purge_test.go` — fsmonitor configurado no
 repo não roda; `GIT_DIR` herdado não esconde arquivo versionado.
 
+## ADR-020 — Módulo e distribuição em github.com/caduxl007/tatu (2026-11-20)
+
+**Falha:** módulo Go, `install.sh` (`REPO`), README e o comando de
+instalação mostrado pelo app apontavam para `github.com/cadu/tatu`. O
+repositório do projeto é `caduxl007/tatu`; `github.com/cadu` é OUTRA
+pessoa e `cadu/tatu` não existe. Publicado o README, quem controla `cadu`
+cria o repo e o `curl … | bash` / `go get` entregariam o código dela — com
+checksum "válido", porque binário e checksum vêm da mesma origem.
+
+**Decisões:**
+1. Módulo passa a `github.com/caduxl007/tatu` (breaking para embutidores;
+   v0.x, nenhum release publicado). Supersede os caminhos citados nos
+   ADR-012 e ADR-014 — as decisões deles continuam valendo.
+2. `go.mod` é a fonte de verdade: `repo_test.go` exige que instalador,
+   README e app apontem para o mesmo dono/repo e que nenhum
+   `github.com/cadu/` sobre.
+
+**Pendente:** o repositório ainda é privado — o comando de instalação só
+funciona quando ele for público (ou com `TATU_BASE_URL`).
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

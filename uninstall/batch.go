@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/cadu/tatu/core"
+	"github.com/caduxl007/tatu/core"
 )
 
 // SystemAppsRoots complementam AppsRoots para montar o conjunto de bundle

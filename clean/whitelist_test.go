@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cadu/tatu/core"
+	"github.com/caduxl007/tatu/core"
 )
 
 func writeWhitelist(t *testing.T, content string) {

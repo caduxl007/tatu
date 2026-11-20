@@ -8,7 +8,7 @@
 // de segurança vivem DENTRO dos pacotes — nenhum consumidor (CLI, app de
 // menu bar, embutidor) consegue burlá-las:
 //
-//   - toda deleção passa pelo funil em [github.com/cadu/tatu/core]
+//   - toda deleção passa pelo funil em [github.com/caduxl007/tatu/core]
 //     (pathguard allowlist + Lixeira + operations.log);
 //   - a whitelist do usuário é carregada dentro de clean.Plan —
 //     ilegível/malformada aborta a limpeza (fail-closed);

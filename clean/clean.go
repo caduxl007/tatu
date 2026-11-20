@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cadu/tatu/core"
-	"github.com/cadu/tatu/scan"
+	"github.com/caduxl007/tatu/core"
+	"github.com/caduxl007/tatu/scan"
 )
 
 // ErrWhitelistUnreadable é a sentinela de whitelist existente mas

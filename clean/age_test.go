@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cadu/tatu/core"
+	"github.com/caduxl007/tatu/core"
 )
 
 // setOld define mtime de um arquivo/diretório para `age` no passado.

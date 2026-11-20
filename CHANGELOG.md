@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- Distribuição: módulo Go, `install.sh`, README e o comando de instalação
+  do app apontavam para `github.com/cadu/tatu` — conta de OUTRA pessoa.
+  Tudo passa a `github.com/caduxl007/tatu`, com teste que trava a
+  consistência (ADR-020). **Breaking** para quem importa a lib.
 - CLI: um argumento solto fazia as flags seguintes serem IGNORADAS — em
   `tatu purge --yes ~/code --dry-run` o `--dry-run` sumia e o purge rodava
   de verdade. Argumento inesperado agora é recusado em clean, purge,
@@ -115,7 +119,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   `ui.Banner`, `tatu version` e `tatu help`). TTY-only e respeita `NO_COLOR`:
   pipes e scripts continuam recebendo texto puro.
 - Lib pública: pacotes `internal/*` movidos para layout importável
-  (`github.com/cadu/tatu/{core,clean,scan,status,uninstall,purge,ui}`),
+  (`github.com/caduxl007/tatu/{core,clean,scan,status,uninstall,purge,ui}`),
   com API de embutidor — `context.Context` em operações longas (parcial
   honesto ao cancelar), injeção sem ambiente (`Options.HomeDir`,
   `Options.WhitelistPath`, `purge.DiscoverRoots`,
@@ -135,7 +139,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 
 ### Changed
 - Projeto renomeado de clean-my-mac para **tatu** (ADR-012): binário
-  `cmm` → `tatu`, módulo `github.com/cadu/tatu`, config em
+  `cmm` → `tatu`, módulo `github.com/caduxl007/tatu`, config em
   `~/.config/tatu/` (whitelist, purge_roots), oplog em
   `~/Library/Logs/tatu/operations.log`, chave do app `TatuBinaryPath`.
   Sem migração dos caminhos antigos: não havia usuários.
@@ -218,5 +222,5 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 - Testes: pathguard (allow/block/escape) e parser de vm_stat.
 - Contrato de segurança (docs/SAFETY.md) e ADRs (docs/DECISIONS.md).
 
-[Unreleased]: https://github.com/cadu/tatu/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/cadu/tatu/releases/tag/v0.1.0
+[Unreleased]: https://github.com/caduxl007/tatu/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/caduxl007/tatu/releases/tag/v0.1.0

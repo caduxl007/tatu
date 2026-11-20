@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cadu/tatu/core"
+	"github.com/caduxl007/tatu/core"
 )
 
 // setup cria um HOME temporário com raiz de projetos configurada.

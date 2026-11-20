@@ -9,26 +9,26 @@ Implementação 100% própria, sem código de terceiros, **zero dependências**
 ## Instalação (CLI)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/cadu/tatu/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/caduxl007/tatu/main/install.sh | bash
 ```
 
 Verificação de checksum **fail-closed** (mismatch aborta, nada é instalado),
 zero sudo (`~/.local/bin`). Pin de versão: `TATU_VERSION=v0.2.0`; prefixo:
 `TATU_PREFIX=…`. Ou direto do release: baixe o binário em
-[releases](https://github.com/cadu/tatu/releases) e confira o SHA-256.
+[releases](https://github.com/caduxl007/tatu/releases) e confira o SHA-256.
 
 ## Usando como lib
 
 ```sh
-go get github.com/cadu/tatu
+go get github.com/caduxl007/tatu
 ```
 
 ```go
 import (
     "context"
 
-    "github.com/cadu/tatu/clean"
-    "github.com/cadu/tatu/core"
+    "github.com/caduxl007/tatu/clean"
+    "github.com/caduxl007/tatu/core"
 )
 
 // Preview SEMPRE primeiro — é o contrato da lib

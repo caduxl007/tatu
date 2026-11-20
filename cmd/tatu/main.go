@@ -19,13 +19,13 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/cadu/tatu/clean"
-	"github.com/cadu/tatu/core"
-	"github.com/cadu/tatu/purge"
-	"github.com/cadu/tatu/scan"
-	"github.com/cadu/tatu/status"
-	"github.com/cadu/tatu/ui"
-	"github.com/cadu/tatu/uninstall"
+	"github.com/caduxl007/tatu/clean"
+	"github.com/caduxl007/tatu/core"
+	"github.com/caduxl007/tatu/purge"
+	"github.com/caduxl007/tatu/scan"
+	"github.com/caduxl007/tatu/status"
+	"github.com/caduxl007/tatu/ui"
+	"github.com/caduxl007/tatu/uninstall"
 )
 
 func main() {

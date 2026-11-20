@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cadu/tatu/uninstall"
+	"github.com/caduxl007/tatu/uninstall"
 )
 
 // Portão de confirmação (regra 1 / ADR-003): modo real exige --yes ou

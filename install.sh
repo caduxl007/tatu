@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tatu installer — one line:
-#   curl -fsSL https://raw.githubusercontent.com/cadu/tatu/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/caduxl007/tatu/main/install.sh | bash
 #
 # Contrato de segurança (mesma filosofia do resto do projeto):
 #   - checksum do binário é OBRIGATÓRIO; mismatch aborta com causa clara
@@ -11,7 +11,7 @@
 #   - espelhamento/teste: TATU_BASE_URL substitui a origem dos downloads.
 set -euo pipefail
 
-REPO="cadu/tatu"
+REPO="caduxl007/tatu"
 VERSION="${TATU_VERSION:-}"
 BASE_URL="${TATU_BASE_URL:-https://github.com/${REPO}/releases/download}"
 PREFIX="${TATU_PREFIX:-$HOME/.local/bin}"

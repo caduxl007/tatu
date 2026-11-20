@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cadu/tatu/clean"
+	"github.com/caduxl007/tatu/clean"
 )
 
 // A stdlib não parseia "30d"; o flag próprio aceita d/w além de s…h.

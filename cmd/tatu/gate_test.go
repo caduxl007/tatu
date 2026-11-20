@@ -211,3 +211,33 @@ func TestGateYesActs(t *testing.T) {
 		})
 	}
 }
+
+// O pacote flag para no primeiro argumento que não é flag: em
+// `tatu purge --yes ~/code --dry-run` o --dry-run era IGNORADO e o purge
+// rodava de verdade. Argumento solto agora é recusado antes de tudo.
+func TestStrayArgumentIsRefusedBeforeActing(t *testing.T) {
+	for _, c := range gateCases() {
+		t.Run(c.name, func(t *testing.T) {
+			home := hermeticCLI(t)
+			target := c.setup(t, home)
+			stdinPipe(t)
+			err := c.run("--yes", "solto", "--dry-run")
+			if err == nil || !strings.Contains(err.Error(), "argumento inesperado") {
+				t.Fatalf("argumento solto deveria ser recusado, err=%v", err)
+			}
+			mustStay(t, target)
+		})
+	}
+}
+
+func TestStrayArgumentRefusedOnReadOnlyCommands(t *testing.T) {
+	hermeticCLI(t)
+	for name, run := range map[string]func() error{
+		"history":   func() error { return cmdHistory([]string{"--json", "x"}) },
+		"whitelist": func() error { return cmdWhitelist([]string{"add", "/tmp/x"}) },
+	} {
+		if err := run(); err == nil || !strings.Contains(err.Error(), "argumento inesperado") {
+			t.Errorf("%s: argumento solto deveria ser recusado, err=%v", name, err)
+		}
+	}
+}

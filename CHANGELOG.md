@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- CLI: um argumento solto fazia as flags seguintes serem IGNORADAS — em
+  `tatu purge --yes ~/code --dry-run` o `--dry-run` sumia e o purge rodava
+  de verdade. Argumento inesperado agora é recusado em clean, purge,
+  uninstall, history, status e whitelist (que fingia aceitar `add`).
 - `purge`: a checagem de arquivos versionados (ADR-017) rodava `git` com a
   configuração do repo analisado — um `core.fsmonitor` malicioso num
   projeto baixado executava código em qualquer `tatu purge` (inclusive

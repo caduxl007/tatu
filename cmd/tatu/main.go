@@ -70,6 +70,16 @@ func main() {
 // Version é atualizado no release (ldflags -X).
 var Version = "dev"
 
+// noArgs recusa argumento solto. O pacote flag PARA no primeiro argumento
+// que não é flag: em `tatu purge --yes ~/code --dry-run` o --dry-run era
+// ignorado e a limpeza rodava de verdade.
+func noArgs(fs *flag.FlagSet, cmd string) error {
+	if fs.NArg() == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s: argumento inesperado %q — flags vêm sem valores soltos (ex.: --older-than 30d), e tudo depois dele seria ignorado, inclusive --dry-run", cmd, fs.Arg(0))
+}
+
 // confirmReal é o portão de modo real (regra 1 / ADR-003) de TODO comando
 // destrutivo: --dry-run e --yes passam direto; sem TTY recusa; num TTY só
 // "SIM" exato confirma.
@@ -186,6 +196,9 @@ func cmdClean(args []string) error {
 	fs.Var(&olderThan, "older-than", "só limpa o que está idle há mais de DURAÇÃO (ex.: 30d, 2w); default = tudo")
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	fs.Parse(args)
+	if err := noArgs(fs, "clean"); err != nil {
+		return err
+	}
 
 	targets := clean.DefaultTargets()
 
@@ -328,6 +341,9 @@ func cmdStatus(args []string) error {
 	watch := fs.Bool("watch", false, "stream NDJSON contínuo (para o app de menu bar)")
 	interval := fs.Duration("interval", 2*time.Second, "intervalo do watch (mínimo 250ms)")
 	fs.Parse(args)
+	if err := noArgs(fs, "status"); err != nil {
+		return err
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -370,6 +386,9 @@ func cmdUninstall(args []string) error {
 	yes := fs.Bool("yes", false, "confirma execução real")
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	fs.Parse(args)
+	if err := noArgs(fs, "uninstall"); err != nil {
+		return err
+	}
 
 	if *leftovers {
 		return runOrphans(*dryRun, *yes, *asJSON)
@@ -646,6 +665,9 @@ func cmdPurge(args []string) error {
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	roots := fs.Bool("roots", false, "mostra as raízes escaneadas e como configurar")
 	fs.Parse(args)
+	if err := noArgs(fs, "purge"); err != nil {
+		return err
+	}
 
 	if *roots {
 		rs, err := purge.Roots()
@@ -761,6 +783,9 @@ func cmdPurge(args []string) error {
 }
 
 func cmdWhitelist(args []string) error {
+	if len(args) > 0 { // só mostra; editar é no arquivo (não finge que "add" funciona)
+		return fmt.Errorf("whitelist: argumento inesperado %q — edite %s (um caminho por linha)", args[0], clean.WhitelistPath())
+	}
 	wl, err := clean.LoadWhitelist()
 	if err != nil {
 		return err
@@ -783,6 +808,9 @@ func cmdHistory(args []string) error {
 	fs := flag.NewFlagSet("history", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "saída JSON estável")
 	fs.Parse(args)
+	if err := noArgs(fs, "history"); err != nil {
+		return err
+	}
 
 	log, err := core.NewOpLog()
 	if err != nil {

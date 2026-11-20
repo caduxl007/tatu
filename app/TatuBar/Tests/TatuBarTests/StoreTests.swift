@@ -5,10 +5,15 @@ import XCTest
 final class FakeRunner: TatuRunning, @unchecked Sendable {
     var calls: [[String]] = []
     var fail: [String: String] = [:] // subcomando → stderr
+    var delayByAge: [String: UInt64] = [:] // valor de --older-than → nanossegundos
     let lock = NSLock()
 
     func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError> {
         lock.withLock { calls.append(args) }
+        if let i = args.firstIndex(of: "--older-than"), i + 1 < args.count,
+           let d = delayByAge[args[i + 1]] {
+            try? await Task.sleep(nanoseconds: d)
+        }
         if let msg = fail[args[0]] { return .failure(.failed(status: 1, stderr: msg)) }
         let name: String
         switch args.first {
@@ -133,8 +138,83 @@ final class PreviewCacheTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data("{lixo".utf8).write(to: dir.appendingPathComponent("caches.json"))
-        let store = TatuStore(runner: FakeRunner(), cache: PreviewCache(dir: dir))
+        let cache = PreviewCache(dir: dir)
+        let probe = TatuStore(runner: FakeRunner())
+        try Data("{lixo".utf8).write(to: cache.fileURL(.caches, args: probe.previewArgs(.caches)))
+        let store = TatuStore(runner: FakeRunner(), cache: cache)
         XCTAssertNil(store.caches.value)
+    }
+}
+
+
+/// ADR-018 prometia "prévia do disco nunca autoriza ação", mas o restore
+/// usava a data do arquivo como frescor: reabrir o app em < 5 min liberava
+/// o --yes. E a prévia salva de Projetos não guardava a idade: 90 dias na
+/// tela, ação com 7 dias (apaga MAIS do que foi mostrado).
+@MainActor
+final class PreviewAuthorizationTests: XCTestCase {
+    func tempDir() -> URL {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: d) }
+        return d
+    }
+
+    func testRestoredPreviewNeverAuthorizesEvenMinutesLater() async {
+        let dir = tempDir()
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = TatuStore(runner: FakeRunner(), clock: { now }, cache: PreviewCache(dir: dir))
+        await first.refresh(.caches)
+
+        now = now.addingTimeInterval(60) // app reaberto 1 min depois
+        let r = FakeRunner()
+        let second = TatuStore(runner: r, clock: { now }, cache: PreviewCache(dir: dir))
+        XCTAssertNotNil(second.caches.value, "pinta na hora")
+        XCTAssertFalse(second.canAct(.caches))
+        XCTAssertTrue(second.isStale(.caches), "restaurada = re-medir em segundo plano")
+        await second.perform(.caches)
+        XCTAssertFalse(r.anyYes)
+    }
+
+    func testRestoredProjectsPreviewOfAnotherAgeIsNotShown() async {
+        let dir = tempDir()
+        let first = TatuStore(runner: FakeRunner(), cache: PreviewCache(dir: dir))
+        await first.setPurgeAge(.quarter)
+        let second = TatuStore(runner: FakeRunner(), cache: PreviewCache(dir: dir)) // volta a 7 dias
+        XCTAssertNil(second.projects.value, "prévia de 90 dias não pode aparecer sob 7 dias")
+    }
+
+    func testOutOfOrderAgeResultsKeepOnlyTheCurrentAge() async {
+        let r = FakeRunner()
+        r.delayByAge["90d"] = 300_000_000 // a prévia de 90 dias chega por último
+        let store = TatuStore(runner: r)
+        let slow = Task { await store.setPurgeAge(.quarter) }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        await store.setPurgeAge(.week)
+        await slow.value
+        XCTAssertEqual(store.purgeAge, .week)
+        XCTAssertEqual(store.projects.args, store.previewArgs(.projects),
+                       "prévia exibida tem que ser da idade atual")
+        XCTAssertTrue(store.canAct(.projects))
+        XCTAssertEqual(store.actionArgs(.projects).last, "7d")
+    }
+
+    func testFutureDatedCacheIsStaleAndNeverActionable() async throws {
+        let dir = tempDir()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let seed = TatuStore(runner: FakeRunner(), clock: { now.addingTimeInterval(365 * 86400) },
+                             cache: PreviewCache(dir: dir))
+        await seed.refresh(.caches) // grava com data um ano à frente
+        let store = TatuStore(runner: FakeRunner(), clock: { now }, cache: PreviewCache(dir: dir))
+        XCTAssertTrue(store.isStale(.caches))
+        XCTAssertFalse(store.canAct(.caches))
+    }
+
+    func testRefusedPerformSaysWhy() async {
+        let store = TatuStore(runner: FakeRunner())
+        await store.perform(.caches)
+        guard case .failed(.caches, let msg) = store.outcome else {
+            return XCTFail("recusa silenciosa: outcome = \(String(describing: store.outcome))")
+        }
+        XCTAssertTrue(msg.contains("prévia"), msg)
     }
 }

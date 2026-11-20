@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- App de menu bar: prévia restaurada do disco autorizava ação se o app
+  fosse reaberto em menos de 5 min, e a prévia salva de Projetos não
+  guardava a idade — 90 dias na tela, `purge --yes --older-than 7d` na
+  ação. Agora só prévia medida nesta execução, com os argumentos atuais,
+  libera o botão; resultados superados são descartados (ADR-022).
 - `uninstall`: o leitor do `Info.plist` ignorava aninhamento — um
   `CFBundleIdentifier` dentro de `NSExtension` vencia o do topo e o
   `--with-data` mirava os dados de OUTRO app. Só o dict raiz conta agora.

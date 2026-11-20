@@ -30,30 +30,41 @@ struct PreviewCache: Sendable {
         return PreviewCache(dir: base.appendingPathComponent("TatuBar/previews", isDirectory: true))
     }
 
-    private func url(_ s: Section) -> URL { dir.appendingPathComponent("\(s.rawValue).json") }
-
-    func save(_ s: Section, _ data: Data, at date: Date) {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard (try? data.write(to: url(s), options: .atomic)) != nil else { return }
-        try? fm.setAttributes([.modificationDate: date], ofItemAtPath: url(s).path)
+    /// Um arquivo por (seção, argumentos): a prévia de Projetos com 90 dias
+    /// nunca reaparece sob 7 dias.
+    func fileURL(_ s: Section, args: [String]) -> URL {
+        let key = args.joined(separator: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
+        return dir.appendingPathComponent("\(s.rawValue)-\(key).json")
     }
 
-    func load(_ s: Section) -> (data: Data, date: Date)? {
-        guard let data = try? Data(contentsOf: url(s)),
-              let attrs = try? FileManager.default.attributesOfItem(atPath: url(s).path),
+    func save(_ s: Section, args: [String], _ data: Data, at date: Date) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let u = fileURL(s, args: args)
+        guard (try? data.write(to: u, options: .atomic)) != nil else { return }
+        try? fm.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
+    }
+
+    func load(_ s: Section, args: [String]) -> (data: Data, date: Date)? {
+        let u = fileURL(s, args: args)
+        guard let data = try? Data(contentsOf: u),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: u.path),
               let date = attrs[.modificationDate] as? Date else { return nil }
         return (data, date)
     }
 }
 
-/// Valor carregado do CLI + quando + estado. Falha não apaga o valor
-/// anterior, mas também não renova `updatedAt` (a ação depende dele).
+/// Valor carregado do CLI + estado. `updatedAt` = quando foi MEDIDO (só
+/// exibição; pode vir do disco). `actionableAt` = medido NESTA execução do
+/// app — a única coisa que autoriza ação (ADR-018/022). `args` = os
+/// argumentos que produziram o valor: a ação exige que batam com os atuais.
 struct Loadable<T> {
     var value: T?
     var updatedAt: Date?
+    var actionableAt: Date?
     var isLoading = false
     var error: String?
+    var args: [String]?
 }
 
 enum Outcome: Equatable {
@@ -99,11 +110,14 @@ final class TatuStore: ObservableObject {
         restore(\.orphans, .orphans, OrphansDTO.self)
     }
 
+    /// Prévia do disco: pinta a UI na hora, nunca autoriza (actionableAt
+    /// fica nil) e é da idade/argumentos atuais ou não aparece.
     private func restore<T: Decodable>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
                                        _ s: Section, _ type: T.Type) {
-        guard let (data, date) = cache?.load(s),
+        let args = previewArgs(s)
+        guard let (data, date) = cache?.load(s, args: args),
               let value = try? TatuJSON.decode(type, from: data) else { return }
-        self[keyPath: kp] = Loadable(value: value, updatedAt: date)
+        self[keyPath: kp] = Loadable(value: value, updatedAt: date, args: args)
     }
 
     // MARK: Leitura
@@ -126,11 +140,15 @@ final class TatuStore: ObservableObject {
     }
 
     func refresh(_ s: Section) async {
-        let save: (Data) -> Void = { [cache, clock] data in cache?.save(s, data, at: clock()) }
+        let args = previewArgs(s)
+        let save: (Data) -> Void = { [cache, clock] data in cache?.save(s, args: args, data, at: clock()) }
+        // resultado de argumentos que já não são os atuais (idade trocada
+        // no meio) é descartado sem tocar no estado
+        let current: () -> Bool = { [unowned self] in self.previewArgs(s) == args }
         switch s {
-        case .caches: await load(\.caches, CleanPlanDTO.self, previewArgs(s), timeout: 600, map: { $0 }, onData: save)
-        case .projects: await load(\.projects, PurgeDTO.self, previewArgs(s), timeout: 300, map: { $0 }, onData: save)
-        case .orphans: await load(\.orphans, OrphansDTO.self, previewArgs(s), timeout: 120, map: { $0 }, onData: save)
+        case .caches: await load(\.caches, CleanPlanDTO.self, args, timeout: 600, map: { $0 }, onData: save, isCurrent: current)
+        case .projects: await load(\.projects, PurgeDTO.self, args, timeout: 300, map: { $0 }, onData: save, isCurrent: current)
+        case .orphans: await load(\.orphans, OrphansDTO.self, args, timeout: 120, map: { $0 }, onData: save, isCurrent: current)
         }
     }
 
@@ -149,9 +167,30 @@ final class TatuStore: ObservableObject {
         await refresh(.projects)
     }
 
+    /// Re-medir? Sem medição nesta execução (nada ou só disco) = sim.
+    /// Data no futuro (relógio voltou, cache de backup) também.
     func isStale(_ s: Section) -> Bool {
-        guard let at = updatedAt(s) else { return true }
-        return clock().timeIntervalSince(at) > Self.staleAfter
+        guard let at = actionableAt(s) else { return true }
+        let age = clock().timeIntervalSince(at)
+        return age < 0 || age > Self.staleAfter
+    }
+
+    func actionableAt(_ s: Section) -> Date? {
+        switch s {
+        case .caches: return caches.actionableAt
+        case .projects: return projects.actionableAt
+        case .orphans: return orphans.actionableAt
+        }
+    }
+
+    func previewArgsMatch(_ s: Section) -> Bool {
+        let args: [String]?
+        switch s {
+        case .caches: args = caches.args
+        case .projects: args = projects.args
+        case .orphans: args = orphans.args
+        }
+        return args == previewArgs(s)
     }
 
     func isLoading(_ s: Section) -> Bool {
@@ -201,18 +240,25 @@ final class TatuStore: ObservableObject {
     /// menos de `actionMaxAge`.
     func canAct(_ s: Section) -> Bool {
         if case .running = outcome { return false }
-        guard error(s) == nil, !isLoading(s), let at = updatedAt(s),
+        guard error(s) == nil, !isLoading(s), previewIsFresh(s),
               let amount = amount(s), amount > 0 else { return false }
-        return clock().timeIntervalSince(at) <= Self.actionMaxAge
+        return true
     }
 
+    /// Medida NESTA execução, há menos de `actionMaxAge` (nunca no futuro),
+    /// com os argumentos atuais.
     func previewIsFresh(_ s: Section) -> Bool {
-        guard let at = updatedAt(s) else { return false }
-        return clock().timeIntervalSince(at) <= Self.actionMaxAge
+        guard let at = actionableAt(s), previewArgsMatch(s) else { return false }
+        let age = clock().timeIntervalSince(at)
+        return age >= 0 && age <= Self.actionMaxAge
     }
 
     func perform(_ s: Section) async {
-        guard canAct(s) else { return }
+        if case .running = outcome { return }
+        guard canAct(s) else {
+            outcome = .failed(s, "Atualize a prévia antes de agir — a confirmação vale só para o que você acabou de ver.")
+            return
+        }
         outcome = .running(s)
         let result = await runner.run(actionArgs(s), timeout: 900)
         switch result {
@@ -268,10 +314,12 @@ final class TatuStore: ObservableObject {
 
     private func load<D: Decodable, T>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
                                        _ type: D.Type, _ args: [String], timeout: TimeInterval,
-                                       map: @escaping (D) -> T, onData: ((Data) -> Void)? = nil) async {
+                                       map: @escaping (D) -> T, onData: ((Data) -> Void)? = nil,
+                                       isCurrent: (() -> Bool)? = nil) async {
         guard !self[keyPath: kp].isLoading else { return }
         self[keyPath: kp].isLoading = true
         let result = await runner.run(args, timeout: timeout)
+        if let isCurrent, !isCurrent() { return } // superado: não toca no estado
         var l = self[keyPath: kp]
         l.isLoading = false
         switch result {
@@ -279,6 +327,8 @@ final class TatuStore: ObservableObject {
             if let decoded = try? TatuJSON.decode(type, from: data) {
                 l.value = map(decoded)
                 l.updatedAt = clock()
+                l.actionableAt = l.updatedAt
+                l.args = args
                 l.error = nil
                 onData?(data)
             } else {

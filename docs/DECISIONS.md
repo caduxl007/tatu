@@ -430,6 +430,32 @@ que PROTEGEM por "está dentro de" falhavam abertas.
 no funil e nas raízes), `clean/whitelist_test.go` (entrada `yarn` protege
 `Yarn`), `core/pathguard_test.go` (bordas do `PathWithin`).
 
+## ADR-022 — Incidente: prévia do disco autorizava ação no app (2026-11-20)
+
+**Falha:** o ADR-018 (item 4) prometia que prévia restaurada do disco nunca
+autoriza ação, mas o restore usava a data do arquivo como frescor: reaberto
+o app em < 5 min, o botão de confirmar ficava ativo. A prévia de Projetos
+salva também não guardava a idade (`--older-than`): com 90 dias na tela e
+o app reaberto em 7 dias, a ação rodava `purge --yes --older-than 7d` —
+apagando MAIS do que foi mostrado. Trocar a idade rápido tinha o mesmo
+efeito em memória (o resultado que chegasse por último vencia), e cache com
+data no futuro ficava "fresco" para sempre. Achado em revisão de segurança;
+o teste existente só cobria uma reabertura uma hora depois.
+
+**Decisões (complementam o ADR-018):**
+1. `Loadable.updatedAt` é só exibição; `actionableAt` só existe para prévia
+   medida NESTA execução — é o único campo que autoriza ação.
+2. Toda prévia guarda os argumentos que a produziram; `canAct` exige que
+   batam com os atuais, e um resultado de argumentos superados é descartado
+   sem tocar no estado.
+3. Cache em disco indexado por (seção, argumentos).
+4. Idade negativa (relógio voltou / cache de backup) = velha.
+5. Recusa no `perform` vira mensagem ("atualize a prévia"), nunca silêncio.
+
+**Testes que travam:** `PreviewAuthorizationTests` — reabertura em 1 min
+não autoriza; prévia de outra idade não aparece; resultados fora de ordem
+mantêm só a idade atual; cache datado no futuro é velho; recusa explica.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

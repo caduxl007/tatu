@@ -62,9 +62,16 @@ Key cross-file invariants:
 - `core.resolve` resolves symlinks via the nearest existing ancestor (ADR-007);
   allowlist comparisons are on resolved paths, and `core` honours `$HOME`, which
   is what makes `t.Setenv("HOME", t.TempDir())` tests hermetic.
-- `scan` does size walks (with skip lists and progress callbacks) and a
-  deadline-bounded `Tree` returning `partial`/`complete` status (ADR-005); a
-  partial result must never drive deletion.
+- **The audit log is untouchable.** `core.OpLogDir` (`~/Library/Logs/tatu`)
+  sits inside the cleanable `~/Library/Logs`: clean claims it and the funnel
+  refuses it (ADR-027). `OpLog.Err()` must be checked after acting — commands
+  fail when the history is incomplete.
+- **Protective path checks use `core.PathWithin`** (case-insensitive + file
+  identity, ADR-021); only the permissive allowlist compares exactly.
+- `scan` does size walks (with skip lists and progress callbacks; an
+  unreadable subtree sets `Entry.Partial`) and a deadline-bounded `Tree`
+  returning `partial`/`complete` status (ADR-005); a partial result must
+  never drive deletion.
 - `status` is read-only metrics (disk, `vm_stat`, `sysctl`); `Watch`
   emits NDJSON for `status --watch`.
 - `ui` is TTY-only presentation (spinner, sizes); `--json` output paths
@@ -90,4 +97,4 @@ its JSON. Tests: `cd app/TatuBar && swift test`.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…024, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…027, plus a "Pendentes" list of open decisions).

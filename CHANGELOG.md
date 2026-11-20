@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- Whitelist: a execução não a relia (entrada adicionada entre a prévia e
+  o SIM, ou `PlanItem` montado por embutidor, não protegia nada) e um
+  symlink quebrado no lugar do arquivo contava como "sem whitelist". Agora
+  a execução relê e, se ilegível, não apaga nada; symlink quebrado falha
+  fechado.
 - `HOME` ausente, relativo, `/` ou inexistente: a allowlist virava
   `/Library/*` do sistema e a whitelist um caminho relativo (vazia em
   silêncio). Agora o plano falha e toda validação recusa

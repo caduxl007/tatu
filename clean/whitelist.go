@@ -46,6 +46,12 @@ func LoadWhitelist() (Whitelist, error) {
 func loadWhitelistAt(path, home string) (Whitelist, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
+		// Ausente de verdade = lista vazia. Mas um symlink quebrado (dotfiles
+		// cujo alvo mudou, arquivo do iCloud não baixado) EXISTE: o usuário
+		// tem uma whitelist que não conseguimos ler — fail-closed.
+		if _, lerr := os.Lstat(path); lerr == nil {
+			return Whitelist{home: home}, fmt.Errorf("%w: %s existe mas aponta para algo que não existe: limpeza abortada por fail-closed", ErrWhitelistUnreadable, path)
+		}
 		return Whitelist{home: home}, nil
 	}
 	if err != nil {

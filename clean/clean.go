@@ -107,6 +107,17 @@ func (o Options) home() string {
 	return home
 }
 
+// whitelistPath: injetado, ou ~/.config/tatu/whitelist do home efetivo.
+func (o Options) whitelistPath() string {
+	if o.WhitelistPath != "" {
+		return o.WhitelistPath
+	}
+	if o.HomeDir != "" {
+		return filepath.Join(o.HomeDir, ".config", "tatu", "whitelist")
+	}
+	return WhitelistPath()
+}
+
 func (o Options) expand(p string) string {
 	return expandHome(o.home(), p)
 }
@@ -118,15 +129,7 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 	if _, err := core.SafeHome(opts.HomeDir); err != nil {
 		return nil, err
 	}
-	wlPath := opts.WhitelistPath
-	if wlPath == "" {
-		if opts.HomeDir != "" {
-			wlPath = filepath.Join(opts.HomeDir, ".config", "tatu", "whitelist")
-		} else {
-			wlPath = WhitelistPath()
-		}
-	}
-	wl, err := loadWhitelistAt(wlPath, opts.home())
+	wl, err := loadWhitelistAt(opts.whitelistPath(), opts.home())
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +275,21 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 	home := opts.home()
 	freed := map[string]int64{}
 	var total int64
+
+	// A whitelist é RELIDA no limite da ação (ADR-008/014): PlanItem é
+	// público, e uma entrada pode ter sido adicionada entre a prévia e o
+	// SIM. Ilegível agora = nada é apagado.
+	wl, wlErr := loadWhitelistAt(opts.whitelistPath(), home)
+	if wlErr != nil && !dryRun {
+		for _, it := range items {
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: "+wlErr.Error())
+		}
+		return 0, freed
+	}
 	for _, it := range items {
+		if !it.Whitelisted && wlErr == nil && wl.Matches(it.Target.Path) {
+			it.Whitelisted = true
+		}
 		switch {
 		case it.Error != "":
 			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: "+it.Error)

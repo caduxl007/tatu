@@ -2,6 +2,7 @@ package clean
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -145,4 +146,48 @@ func TestWhitelistMatchesIgnoringLetterCase(t *testing.T) {
 	}
 	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
 	mustExist(t, filepath.Join(yarn, "payload.bin"))
+}
+
+// A execução não relia a whitelist: PlanItem montado à mão (lib) ou entrada
+// adicionada entre a prévia e o SIM não protegia nada (ADR-008/014).
+func TestExecuteRechecksWhitelist(t *testing.T) {
+	home := newHome(t)
+	cache := seedCache(t, home, "Library/Caches/Keep", 100)
+	wl := filepath.Join(home, "wl")
+	targets := []Target{{ID: "keep", Kind: KindUserCache, Label: "Keep", Path: "~/Library/Caches/Keep"}}
+	opts := Options{WhitelistPath: wl}
+	plan, err := PlanWithOpts(context.Background(), targets, opts) // whitelist ainda vazia
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(wl, []byte("~/Library/Caches/Keep\n"), 0o644) // protegido depois da prévia
+	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
+	mustExist(t, filepath.Join(cache, "payload.bin"))
+}
+
+func TestExecuteFailsClosedWhenWhitelistBreaksAfterPlan(t *testing.T) {
+	home := newHome(t)
+	cache := seedCache(t, home, "Library/Caches/X", 100)
+	wl := filepath.Join(home, "wl")
+	targets := []Target{{ID: "x", Kind: KindUserCache, Label: "X", Path: "~/Library/Caches/X"}}
+	opts := Options{WhitelistPath: wl}
+	plan, _ := PlanWithOpts(context.Background(), targets, opts)
+	os.WriteFile(wl, []byte("relativo/sem/til\n"), 0o644) // malformada
+	total, _ := ExecuteWithOpts(context.Background(), plan, false, nil, opts)
+	if total != 0 {
+		t.Fatalf("whitelist ilegível na execução: apagou %d bytes", total)
+	}
+	mustExist(t, filepath.Join(cache, "payload.bin"))
+}
+
+// Symlink quebrado (dotfiles cujo alvo mudou, arquivo do iCloud não
+// baixado) dava ENOENT e virava "sem whitelist" — fail-open.
+func TestDanglingWhitelistSymlinkFailsClosed(t *testing.T) {
+	home := newHome(t)
+	wl := filepath.Join(home, "wl")
+	os.Symlink(filepath.Join(home, "sumiu", "whitelist"), wl)
+	_, err := PlanWithOpts(context.Background(), DefaultTargets(), Options{WhitelistPath: wl})
+	if !errors.Is(err, ErrWhitelistUnreadable) {
+		t.Fatalf("symlink quebrado deveria falhar fechado, err=%v", err)
+	}
 }

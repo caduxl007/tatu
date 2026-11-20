@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/caduxl007/tatu/core"
 )
 
 // Whitelist é a lista de caminhos protegidos pelo usuário
@@ -81,9 +83,9 @@ func (wl Whitelist) Matches(path string) bool {
 	abs := resolvePathIn(home, path)
 	for _, entry := range wl.Entries {
 		e := resolvePathIn(home, entry)
-		if abs == e ||
-			strings.HasPrefix(abs, e+string(filepath.Separator)) ||
-			strings.HasPrefix(e, abs+string(filepath.Separator)) {
+		// sobreposição nos dois sentidos, sem caixa e por identidade de
+		// arquivo: `~/Library/Caches/yarn` protege a pasta real `Yarn`
+		if core.PathWithin(abs, e) || core.PathWithin(e, abs) {
 			return true
 		}
 	}

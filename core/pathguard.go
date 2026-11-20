@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -129,4 +130,38 @@ func ValidateCleanPathIn(homeOpt, path string) error {
 		}
 	}
 	return ErrProtectedPath
+}
+
+// PathWithin informa se p é dir ou está sob dir (caminhos já resolvidos).
+// O APFS não diferencia maiúsculas: `~/library` É `~/Library`. Compara sem
+// caixa (lado conservador: em volume case-sensitive no máximo protege a
+// mais) e, para o que existe no disco, também por identidade de arquivo
+// (os.SameFile) — cobre normalização Unicode e grafias que a string não
+// pega. Base de toda checagem de área/sobreposição que PROTEGE algo.
+func PathWithin(p, dir string) bool {
+	if withinFold(p, dir) {
+		return true
+	}
+	di, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for q := p; ; {
+		if qi, err := os.Stat(q); err == nil && os.SameFile(qi, di) {
+			return true
+		}
+		parent := filepath.Dir(q)
+		if parent == q {
+			return false
+		}
+		q = parent
+	}
+}
+
+func withinFold(p, dir string) bool {
+	dir = strings.TrimSuffix(dir, string(filepath.Separator))
+	if len(p) < len(dir) || !strings.EqualFold(p[:len(dir)], dir) {
+		return false
+	}
+	return len(p) == len(dir) || p[len(dir)] == filepath.Separator
 }

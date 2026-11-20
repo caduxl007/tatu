@@ -402,6 +402,34 @@ checksum "válido", porque binário e checksum vêm da mesma origem.
 **Pendente:** o repositório ainda é privado — o comando de instalação só
 funciona quando ele for público (ou com `TATU_BASE_URL`).
 
+## ADR-021 — Caminhos no APFS: proteção compara sem caixa e por identidade (2026-11-20)
+
+**Falha:** o APFS padrão não diferencia maiúsculas (`~/library` É
+`~/Library`), mas `filepath.EvalSymlinks` preserva a grafia digitada e as
+guardas comparavam strings. Reproduzido em revisão de segurança:
+`core.PurgeRemove("~/library/Application Support/App/build")` apagava
+PERMANENTEMENTE o que a grafia canônica recusa; `ValidatePurgeRoot` aceitava
+`~/LIBRARY` e o próprio home em outra caixa (o walk varreria `~/Library`);
+e a whitelist `~/Library/Caches/yarn` não protegia a pasta real `Yarn`.
+
+**Camada que deveria ter pego:** a primitiva de comparação. A allowlist do
+clean já falhava no lado seguro (grafia diferente = recusa); as checagens
+que PROTEGEM por "está dentro de" falhavam abertas.
+
+**Decisões:**
+1. `core.PathWithin` é a primitiva de "está dentro de" para tudo que
+   protege: compara sem caixa (conservador — em volume case-sensitive no
+   máximo protege a mais) e, para o que existe, por `os.SameFile` nos
+   ancestrais (cobre normalização Unicode).
+2. Usada no funil do purge (home, ancestrais do home, `~/Library`,
+   prefixos SIP sem caixa) e na sobreposição da whitelist.
+3. Regra: checagem que RECUSA/PROTEGE nunca compara caminho por string
+   exata; allowlist que PERMITE pode (erra para o lado seguro).
+
+**Testes que travam:** `core/purge_test.go` (variantes de caixa recusadas
+no funil e nas raízes), `clean/whitelist_test.go` (entrada `yarn` protege
+`Yarn`), `core/pathguard_test.go` (bordas do `PathWithin`).
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

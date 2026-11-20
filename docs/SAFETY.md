@@ -4,7 +4,7 @@ Este documento é o contrato que todo código deste repo deve respeitar.
 Ele condensa lições de incidentes documentados de cleaners anteriores.
 Mudanças aqui exigem PR.
 
-## As 12 regras
+## As 13 regras
 
 1. **Preview antes de tudo.** Nenhuma limpeza real executa sem que o usuário
    tenha como ver exatamente o que será afetado. O CLI exige `--yes` ou
@@ -58,6 +58,12 @@ Mudanças aqui exigem PR.
     que um terceiro controla só entra num caminho como UM componente
     (não vazio, sem `/`, sem `.`/`..`). E o limite da ação revalida o
     caminho final — o plano pode ter sido montado à mão (ADR-015).
+
+13. **Proteção não compara caminho por string exata.** O APFS não
+    diferencia maiúsculas: toda checagem que protege ("está dentro de
+    ~/Library", "sobrepõe a whitelist") usa `core.PathWithin` (sem caixa +
+    identidade de arquivo). Só a allowlist que PERMITE compara exato,
+    porque ali errar é recusar (ADR-021).
 
 ## Camadas de defesa
 

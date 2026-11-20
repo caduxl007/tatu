@@ -6,6 +6,12 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `purge` e whitelist: o APFS não diferencia maiúsculas, mas as guardas
+  comparavam strings — `~/library/...` passava pelo bloqueio de
+  `~/Library` (apagando dados de apps para sempre), o home em outra caixa
+  virava raiz de purge, e a entrada `~/Library/Caches/yarn` não protegia o
+  `Yarn`. Proteções agora comparam sem caixa e por identidade de arquivo
+  (ADR-021, regra 13).
 - Distribuição: módulo Go, `install.sh`, README e o comando de instalação
   do app apontavam para `github.com/cadu/tatu` — conta de OUTRA pessoa.
   Tudo passa a `github.com/caduxl007/tatu`, com teste que trava a

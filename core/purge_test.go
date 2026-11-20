@@ -105,3 +105,28 @@ func TestValidatePurgeRoot(t *testing.T) {
 		}
 	}
 }
+
+// APFS não diferencia maiúsculas: `~/library/...` é ~/Library, mas a
+// comparação era de string — o funil apagava PERMANENTEMENTE o que a grafia
+// canônica recusa, e uma raiz com o home em outra caixa varria ~/Library.
+func TestPurgeGuardsIgnoreLetterCase(t *testing.T) {
+	home := purgeHome(t)
+	real := filepath.Join(home, "Library", "Application Support", "App", "build")
+	mkdirWithFile(t, real)
+	variant := filepath.Join(home, "library", "application support", "App", "build")
+	if err := PurgeRemove(variant, 0, nil); err == nil {
+		t.Error("PurgeRemove aceitou ~/library/... (mesma pasta que ~/Library)")
+	}
+	if _, err := os.Stat(filepath.Join(real, "f")); err != nil {
+		t.Fatalf("dado de app apagado via grafia alternativa: %v", err)
+	}
+	upperHome := filepath.Join(filepath.Dir(home), "HOME")
+	for _, root := range []string{"~/LIBRARY", "~/library/Application Support", upperHome} {
+		if err := ValidatePurgeRoot(root); err == nil {
+			t.Errorf("ValidatePurgeRoot(%q) deveria recusar (é ~/Library ou o home)", root)
+		}
+	}
+	if err := ValidatePurgeRoot(filepath.Join(upperHome, "www")); err != nil {
+		t.Errorf("subpasta do home em outra caixa é raiz legítima: %v", err)
+	}
+}

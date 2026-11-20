@@ -1,6 +1,7 @@
 package clean
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -123,4 +124,25 @@ func TestWhitelistComments(t *testing.T) {
 	if len(wl.Entries) != 1 || wl.Entries[0] != "~/Library/Caches/Precious" {
 		t.Fatalf("expected single entry, got %v", wl)
 	}
+}
+
+// Whitelist é sagrada (regra 11): `~/Library/Caches/yarn` protege a pasta
+// real `Yarn` — mesma pasta no APFS. A comparação era de string e o Yarn
+// era apagado.
+func TestWhitelistMatchesIgnoringLetterCase(t *testing.T) {
+	home := newHome(t)
+	yarn := seedCache(t, home, "Library/Caches/Yarn", 100)
+	wl := filepath.Join(home, "wl")
+	os.WriteFile(wl, []byte("~/Library/Caches/yarn\n"), 0o644)
+	targets := []Target{{ID: "yarn-cache", Kind: KindDevCache, Label: "Yarn", Path: "~/Library/Caches/Yarn"}}
+	opts := Options{WhitelistPath: wl}
+	plan, err := PlanWithOpts(context.Background(), targets, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan[0].Whitelisted {
+		t.Fatalf("Yarn deveria estar protegido pela entrada 'yarn': %+v", plan[0])
+	}
+	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
+	mustExist(t, filepath.Join(yarn, "payload.bin"))
 }

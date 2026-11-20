@@ -71,3 +71,23 @@ func TestValidateCleanPathInInjectedHome(t *testing.T) {
 		t.Fatal("fora do home injetado deveria recusar")
 	}
 }
+
+func TestPathWithinEdges(t *testing.T) {
+	cases := []struct {
+		p, dir string
+		want   bool
+	}{
+		{"/Users/a", "/", true},
+		{"/Users/a/b", "/Users/a", true},
+		{"/Users/a", "/Users/a", true},
+		{"/Users/ab", "/Users/a", false}, // prefixo sem separador não conta
+		{"/USERS/A/x", "/Users/a", true}, // caixa diferente
+		{"/Users", "/Users/a", false},
+		{"/nao/existe/x", "/nao/existe", true},
+	}
+	for _, c := range cases {
+		if got := PathWithin(c.p, c.dir); got != c.want {
+			t.Errorf("PathWithin(%q, %q) = %v, want %v", c.p, c.dir, got, c.want)
+		}
+	}
+}

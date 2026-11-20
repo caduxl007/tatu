@@ -94,7 +94,7 @@ func ValidatePurgeRoot(root string) error {
 // Sem HOME determinável → recusa (fail-closed).
 func checkPurgeArea(resolved string) error {
 	for _, p := range ProtectedPrefixes {
-		if strings.HasPrefix(resolved, p) {
+		if strings.HasPrefix(strings.ToLower(resolved), strings.ToLower(p)) {
 			return fmt.Errorf("%q está sob raiz protegida %s", resolved, p)
 		}
 	}
@@ -102,18 +102,13 @@ func checkPurgeArea(resolved string) error {
 	if home == "" || home == string(filepath.Separator) || !filepath.IsAbs(home) {
 		return fmt.Errorf("HOME indeterminado: purge recusado")
 	}
-	if within(home, resolved) {
+	if PathWithin(home, resolved) {
 		return fmt.Errorf("%q é o home ou um ancestral dele", resolved)
 	}
-	if within(resolved, filepath.Join(home, "Library")) {
+	if PathWithin(resolved, filepath.Join(home, "Library")) {
 		return fmt.Errorf("%q está sob ~/Library (dados de apps, nunca projeto)", resolved)
 	}
 	return nil
-}
-
-// within: p é dir ou está sob dir.
-func within(p, dir string) bool {
-	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
 }
 
 // RemoveCleanPath apaga um filho de target de limpeza DEPOIS de

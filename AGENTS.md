@@ -12,7 +12,7 @@ never "try anyway".
 
 Read before touching anything deletion-related:
 
-- `docs/SAFETY.md` — the 12 safety rules (allowlist-only roots, fail-closed,
+- `docs/SAFETY.md` — the 13 safety rules (allowlist-only roots, fail-closed,
   single deletion funnel, preview-before-delete, whitelist is sacred)
 - `docs/DECISIONS.md` — ADRs. Never edit an ADR; supersede it with a new one.
 - `SECURITY.md` — threat model

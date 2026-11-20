@@ -6,6 +6,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `clean`: o alvo `user-logs` (`~/Library/Logs`) apagava
+  `~/Library/Logs/tatu` — o operations.log. Toda limpeza real zerava o
+  histórico de auditoria, e as escritas seguintes falhavam em silêncio. O
+  diretório do log agora é intocável (ADR-027).
+- Oplog verdadeiro (regra 9): falha de escrita encerra o comando com erro
+  em vez de ser engolida; filho recusado no meio de um alvo não esconde o
+  que já foi apagado; exclusão do purge interrompida no meio é registrada
+  como `partial`, nunca como "mantido". Log em 0600.
 - Scan parcial nunca decide deleção (regra 8): uma subpasta ilegível fazia
   o purge julgar idade/tamanho só pela parte legível (elegível, depois
   exclusão pela metade) e o `clean --older-than` também. O scan agora

@@ -5,7 +5,6 @@ package clean
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -241,8 +240,14 @@ func childEligible(root, child string, olderThan time.Duration) bool {
 // isso, ~/Library/Caches contaria (e limparia) Yarn/Google/Arc duas vezes.
 func nestedTargets(targets []Target, home string) map[string][]string {
 	claims := make(map[string][]string)
+	logDir := core.OpLogDir(home)
 	for _, t := range targets {
 		abs := expandHome(home, t.Path)
+		// o diretório do operations.log é "reivindicado" pelo próprio tatu:
+		// ~/Library/Logs nunca o mede nem o limpa (ADR-027)
+		if strings.HasPrefix(logDir, abs+string(filepath.Separator)) {
+			claims[t.ID] = append(claims[t.ID], logDir)
+		}
 		for _, other := range targets {
 			if other.ID == t.ID {
 				continue
@@ -311,7 +316,7 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidação: "+verr.Error())
 			continue
 		}
-		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, home)
+		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, home, log)
 		if err != nil {
 			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, err.Error())
 			continue
@@ -332,7 +337,7 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 // OlderThan) os filhos ativos demais. Os dois modos usam o MESMO laço e
 // o mesmo predicado do plano: Trash não move a raiz inteira (levaria
 // subtrees de outros targets e ignoraria a idade por filho).
-func cleanTarget(t Target, claims []string, olderThan time.Duration, home string) (int64, error) {
+func cleanTarget(t Target, claims []string, olderThan time.Duration, home string, log *core.OpLog) (int64, error) {
 	root := expandHome(home, t.Path)
 	whole := scan.DirWithSkips(root, claims)
 	if whole.Size == 0 {
@@ -358,12 +363,20 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 		ce := scan.Dir(child)
 		// Funil único: RemoveAll/Lixeira só existem dentro de core,
 		// validados contra a allowlist no momento da ação (ADR-014).
+		// Filho recusado (symlink para fora, permissão) é registrado e o
+		// laço SEGUE: parar aqui escondia o que já tinha sido apagado.
+		var err error
 		if t.Trash {
-			if _, err := core.TrashCleanPathIn(home, child); err != nil {
-				return freed, fmt.Errorf("trash: funil recusou %s: %w", child, err)
+			_, err = core.TrashCleanPathIn(home, child)
+		} else {
+			err = core.RemoveCleanPathIn(home, child)
+		}
+		if err != nil {
+			if log != nil {
+				log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: child,
+					Reason: "refused: " + err.Error()})
 			}
-		} else if err := core.RemoveCleanPathIn(home, child); err != nil {
-			return freed, fmt.Errorf("funil recusou %s: %w", child, err)
+			continue
 		}
 		freed += ce.Size
 	}

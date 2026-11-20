@@ -40,7 +40,8 @@ Mudanças aqui exigem PR.
 
 9. **Auditoria completa.** Toda ação (inclusive recusas e dry-runs) gera uma
    linha em `~/Library/Logs/tatu/operations.log`. Falha de log avisa,
-   não silencia.
+   não silencia (`OpLog.Err`, código de saída ≠ 0). O próprio log é
+   intocável: nenhum alvo ou funil apaga o diretório dele (ADR-027).
 
 10. **Sudo é evento, não estado.** Cada operação privilegiada é pedida,
     justificada e registrada individualmente. Consentimento de ontem não

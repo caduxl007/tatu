@@ -567,6 +567,41 @@ resolve.
 (`TestGenericArtifactNeedsProjectMarker`,
 `TestUntrackedUnignoredFilesInRepoAreProtected`).
 
+## ADR-027 — Incidente: o clean apagava o próprio operations.log; oplog verdadeiro (2026-11-20)
+
+**Falha:** o alvo padrão `user-logs` limpa os filhos de `~/Library/Logs` —
+e o operations.log mora em `~/Library/Logs/tatu/`. Toda limpeza real
+apagava o histórico de auditoria inteiro, e as escritas seguintes falhavam
+em silêncio porque `Append` engolia o erro. Ficou invisível porque nenhum
+teste conferia o log DEPOIS de uma limpeza real e porque falha de log não
+aparecia em lugar nenhum. Foi revelado pelo próprio aviso de falha de
+oplog introduzido aqui (o teste de `--yes` passou a falhar).
+
+Na mesma revisão: um filho recusado no meio de um alvo do clean abortava o
+resto e registrava 0 bytes mesmo após apagar parte; no purge, exclusão
+interrompida no meio era registrada como "mantido".
+
+**Camada que deveria ter pego:** a regra 9 ("falha de log avisa, não
+silencia") não tinha mecanismo — `Append` retornava erro que ninguém lia.
+
+**Decisões:**
+1. `core.OpLogDir` é reivindicado pelo próprio tatu: alvos acima dele não
+   o medem nem limpam, e o funil (`RemoveCleanPathIn`/`TrashCleanPathIn`)
+   recusa o diretório e qualquer ancestral dele.
+2. `OpLog.Err()` guarda a primeira falha de escrita; clean, purge,
+   uninstall e `--leftovers` terminam com erro (código ≠ 0) se o histórico
+   ficou incompleto. Log em 0600, diretório em 0700.
+3. Clean: filho recusado é registrado e o laço segue; o registro do alvo
+   traz os bytes realmente apagados.
+4. Purge: remoção que para no meio grava `action: "partial"` e devolve
+   `core.ErrPartialRemoval` — nunca "mantido".
+
+**Testes que travam:** `clean/clean_test.go`
+(`TestCleanNeverDeletesItsOwnOperationsLog`,
+`TestRefusedChildDoesNotHideWhatWasDeleted`), `core/pathguard_test.go`
+(`TestFunnelRefusesOwnOplogDir`), `core/purge_test.go` (parcial, falha de
+escrita), `cmd/tatu/gate_test.go` (`TestOplogFailureIsReported`).
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

@@ -1,11 +1,16 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// ErrPartialRemoval: a remoção começou e parou no meio (parte já apagada).
+// O oplog recebe um registro "partial" — nunca "mantido".
+var ErrPartialRemoval = errors.New("partial removal")
 
 // purgeArtifactNames são os ÚNICOS nomes de diretório que o funil do
 // purge aceita apagar. Vivem no core (não em purge.Artifacts, que é var
@@ -39,6 +44,14 @@ func PurgeRemove(path string, size int64, log *OpLog) error {
 		return err
 	}
 	if err := os.RemoveAll(path); err != nil {
+		if _, statErr := os.Lstat(path); statErr == nil {
+			// apagou uma parte e parou: registra a verdade (regra 9)
+			if log != nil {
+				log.Append(OpRecord{Mode: ModePermanent, Action: "partial", Path: path,
+					Reason: "purge:artifact incompleto: " + err.Error()})
+			}
+			return fmt.Errorf("%w: %s: %v", ErrPartialRemoval, path, err)
+		}
 		return err
 	}
 	if log != nil {
@@ -151,6 +164,9 @@ func RemoveCleanPathIn(homeOpt, path string) error {
 	if err := ValidateCleanPathIn(homeOpt, path); err != nil {
 		return err
 	}
+	if err := refuseOwnLog(homeOpt, path); err != nil {
+		return err
+	}
 	return os.RemoveAll(path)
 }
 
@@ -161,7 +177,22 @@ func TrashCleanPathIn(homeOpt, path string) (string, error) {
 	if err := ValidateCleanPathIn(homeOpt, path); err != nil {
 		return "", err
 	}
+	if err := refuseOwnLog(homeOpt, path); err != nil {
+		return "", err
+	}
 	return MoveToTrashIn(homeOpt, path)
+}
+
+// refuseOwnLog: o funil nunca apaga o diretório do operations.log nem um
+// ancestral dele — apagar a auditoria é o oposto do que ela existe para
+// garantir (ADR-027).
+func refuseOwnLog(homeOpt, path string) error {
+	resolved := resolveIn(homeOpt, path)
+	logDir := resolveIn(homeOpt, OpLogDir(homeOpt))
+	if PathWithin(resolved, logDir) || PathWithin(logDir, resolved) {
+		return fmt.Errorf("%w: %s contém o operations.log do tatu", ErrProtectedPath, path)
+	}
+	return nil
 }
 
 // RemoveCleanPath é RemoveCleanPathIn contra o $HOME do processo.

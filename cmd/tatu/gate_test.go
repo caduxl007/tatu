@@ -288,3 +288,17 @@ func TestPromptComesAfterTheList(t *testing.T) {
 		})
 	}
 }
+
+// Regra 9: se o operations.log não puder ser escrito, o comando avisa
+// (erro e código de saída), em vez de seguir como se tudo tivesse sido
+// registrado.
+func TestOplogFailureIsReported(t *testing.T) {
+	home := hermeticCLI(t)
+	seed(t, filepath.Join(home, "Library", "Caches", "FakeApp", "payload.bin"), time.Time{})
+	os.MkdirAll(filepath.Join(home, "Library", "Logs", "tatu", "operations.log"), 0o755) // não é arquivo
+	stdinPipe(t)
+	err := cmdClean([]string{"--yes", "--json"})
+	if err == nil || !strings.Contains(err.Error(), "operations.log") {
+		t.Fatalf("falha do oplog deveria ser reportada, err=%v", err)
+	}
+}

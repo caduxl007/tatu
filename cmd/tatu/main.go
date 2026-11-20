@@ -70,6 +70,23 @@ func main() {
 // Version é atualizado no release (ldflags -X).
 var Version = "dev"
 
+// encodeThen escreve o JSON e só então reporta falha do oplog.
+func encodeThen(log *core.OpLog, v any) error {
+	if err := json.NewEncoder(os.Stdout).Encode(v); err != nil {
+		return err
+	}
+	return oplogErr(log)
+}
+
+// oplogErr: a operação aconteceu, mas o operations.log falhou — avisa com
+// erro (código de saída ≠ 0) em vez de seguir calado (regra 9).
+func oplogErr(log *core.OpLog) error {
+	if err := log.Err(); err != nil {
+		return fmt.Errorf("a operação foi executada, mas o operations.log falhou (histórico incompleto): %w", err)
+	}
+	return nil
+}
+
 // noArgs recusa argumento solto. O pacote flag PARA no primeiro argumento
 // que não é flag: em `tatu purge --yes ~/code --dry-run` o --dry-run era
 // ignorado e a limpeza rodava de verdade.
@@ -369,7 +386,7 @@ func cmdClean(args []string) error {
 			TotalFreed    int64            `json:"total_freed"`
 			FreedByTarget map[string]int64 `json:"freed_by_target"`
 		}{*dryRun, durString(time.Duration(olderThan)), plan, total, freed}
-		return json.NewEncoder(os.Stdout).Encode(out)
+		return encodeThen(log, out)
 	}
 
 	if !previewed {
@@ -385,7 +402,7 @@ func cmdClean(args []string) error {
 		verb = "Would free"
 	}
 	fmt.Printf("\n%s %s%s\n", verb, ui.HumanBytes(total), ui.Reset)
-	return nil
+	return oplogErr(log)
 }
 
 func cmdScan(args []string) error {
@@ -575,7 +592,7 @@ func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 	}
 
 	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(struct {
+		return encodeThen(log, struct {
 			Plans   []uninstall.Plan `json:"plans"`
 			DryRun  bool             `json:"dry_run"`
 			Freed   int64            `json:"freed"`
@@ -599,7 +616,7 @@ func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 		verb = "Would free"
 	}
 	fmt.Printf("\n%s %s\n", verb, ui.HumanBytes(total))
-	return nil
+	return oplogErr(log)
 }
 
 func nilIfEmptyPlans(plans []*uninstall.Plan) []uninstall.Plan {
@@ -638,7 +655,7 @@ func runOrphans(dryRun, yes, asJSON bool) error {
 	}
 	total, errs := uninstall.ExecuteOrphans(orphans, dryRun, log)
 	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(struct {
+		return encodeThen(log, struct {
 			DryRun  bool               `json:"dry_run"`
 			Orphans []uninstall.Orphan `json:"orphans"`
 			Freed   int64              `json:"freed"`
@@ -656,7 +673,7 @@ func runOrphans(dryRun, yes, asJSON bool) error {
 		verb = "Would free"
 	}
 	fmt.Printf("\n%s %s\n", verb, ui.HumanBytes(total))
-	return nil
+	return oplogErr(log)
 }
 
 func errStrings(errs []error) []string {
@@ -690,7 +707,7 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 			Freed  int64           `json:"freed"`
 			Error  string          `json:"error,omitempty"`
 		}{plan, dryRun, total, errToMsg(err)}
-		return json.NewEncoder(os.Stdout).Encode(out)
+		return encodeThen(log, out)
 	}
 	if err != nil {
 		return err
@@ -710,7 +727,10 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 		fmt.Fprintf(w, "  %-28s %12s\t%s [%s]\n", string(lo.Kind), humanSize(lo.Size), lo.Path, action)
 	}
 	fmt.Fprintf(w, "\n%s: %s\n", map[bool]string{true: "Would free", false: "Freed"}[dryRun], humanSize(total))
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	return oplogErr(log)
 }
 
 func errToMsg(err error) string {
@@ -832,7 +852,7 @@ func cmdPurge(args []string) error {
 			Total     int64            `json:"total"`
 			Error     string           `json:"error,omitempty"`
 		}{*dryRun, durString(time.Duration(olderThan)), arts, total, errToMsg(runErr)}
-		return json.NewEncoder(os.Stdout).Encode(out)
+		return encodeThen(log, out)
 	}
 
 	mode := "PREVIEW (dry-run)"
@@ -860,7 +880,7 @@ func cmdPurge(args []string) error {
 		verb = "Would free"
 	}
 	fmt.Printf("\n%s %s%s\n", verb, ui.HumanBytes(eligibleTotal), ui.Reset)
-	return nil
+	return oplogErr(log)
 }
 
 func cmdWhitelist(args []string) error {

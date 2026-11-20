@@ -3,6 +3,7 @@ package clean
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/caduxl007/tatu/core"
@@ -199,5 +200,63 @@ func TestPlanSortsBySize(t *testing.T) {
 	}
 	if plan[0].Target.ID != "big" || plan[1].Target.ID != "small" {
 		t.Fatalf("plan not sorted by size: [%s, %s]", plan[0].Target.ID, plan[1].Target.ID)
+	}
+}
+
+// Um filho recusado no meio do alvo (symlink para fora) abortava o resto
+// e o oplog registrava 0 bytes — mesmo depois de ter apagado parte.
+func TestRefusedChildDoesNotHideWhatWasDeleted(t *testing.T) {
+	home := newHome(t)
+	root := filepath.Join(home, "Library", "Caches", "App")
+	seedCache(t, home, "Library/Caches/App/a_dados", 100)
+	seedCache(t, home, "Library/Caches/App/zz_mais", 50)
+	docs := seedCache(t, home, "Documents/importante", 10)
+	os.Symlink(docs, filepath.Join(root, "m_link"))
+	log, _ := core.NewOpLog()
+	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
+	plan, _ := Plan(targets)
+	total, _ := Execute(plan, false, log)
+
+	mustExist(t, filepath.Join(docs, "payload.bin"))
+	mustNotExist(t, filepath.Join(root, "zz_mais")) // não parou no meio
+	if total != 150 {
+		t.Fatalf("total = %d, want 150 (o que foi de fato apagado)", total)
+	}
+	recs, _ := log.Read()
+	var refusedChild, targetBytes bool
+	for _, r := range recs {
+		if r.Mode == core.ModeSkipped && strings.HasSuffix(r.Path, "m_link") {
+			refusedChild = true
+		}
+		if r.Mode == core.ModePermanent && r.Bytes == 150 {
+			targetBytes = true
+		}
+	}
+	if !refusedChild || !targetBytes {
+		t.Fatalf("oplog deveria ter o filho recusado e os bytes reais: %+v", recs)
+	}
+}
+
+// INCIDENTE: o alvo padrão user-logs (~/Library/Logs) apagava
+// ~/Library/Logs/tatu — o operations.log, o histórico de auditoria. Toda
+// limpeza real zerava o histórico (ADR-027).
+func TestCleanNeverDeletesItsOwnOperationsLog(t *testing.T) {
+	home := newHome(t)
+	oplog := filepath.Join(home, "Library", "Logs", "tatu", "operations.log")
+	os.MkdirAll(filepath.Dir(oplog), 0o700)
+	os.WriteFile(oplog, []byte(`{"mode":"permanent"}`+"\n"), 0o600)
+	other := seedCache(t, home, "Library/Logs/OutroApp", 100)
+
+	plan, err := Plan(DefaultTargets())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, _ := core.NewOpLog()
+	Execute(plan, false, log)
+
+	mustExist(t, oplog)
+	mustNotExist(t, filepath.Join(other, "payload.bin"))
+	if log.Err() != nil {
+		t.Fatalf("o oplog quebrou durante a limpeza: %v", log.Err())
 	}
 }

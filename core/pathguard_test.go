@@ -111,3 +111,21 @@ func TestUnsafeHomeRefusesEverything(t *testing.T) {
 		t.Error("HOME ausente: raiz de purge aceita")
 	}
 }
+
+// Defesa em profundidade: o funil recusa o diretório do próprio oplog.
+func TestFunnelRefusesOwnOplogDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := OpLogDir("")
+	os.MkdirAll(dir, 0o700)
+	os.WriteFile(filepath.Join(dir, "operations.log"), []byte("{}\n"), 0o600)
+	if err := RemoveCleanPathIn("", dir); err == nil {
+		t.Error("RemoveCleanPathIn apagou o diretório do operations.log")
+	}
+	if _, err := TrashCleanPathIn("", dir); err == nil {
+		t.Error("TrashCleanPathIn moveu o diretório do operations.log")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "operations.log")); err != nil {
+		t.Fatal("operations.log sumiu")
+	}
+}

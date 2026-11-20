@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -168,5 +169,38 @@ func TestPurgeRemoveRefusesOutsideAllowedAreas(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(p, "f")); err != nil {
 			t.Errorf("%s apagado: %v", p, err)
 		}
+	}
+}
+
+// Exclusão interrompida no meio (subpasta trancada) apagava parte e o
+// oplog dizia "mantido". Agora: registro "partial" e erro identificável.
+func TestPurgeRemoveLogsPartialRemoval(t *testing.T) {
+	home := purgeHome(t)
+	nm := filepath.Join(home, "www", "app", "node_modules")
+	mkdirWithFile(t, nm)
+	locked := filepath.Join(nm, "trancado")
+	mkdirWithFile(t, locked)
+	os.Chmod(locked, 0o500) // lista, mas não deixa apagar dentro
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	log, _ := NewOpLogAt(filepath.Join(home, "ops.log"))
+
+	err := PurgeRemove(nm, 10, log)
+	if !errors.Is(err, ErrPartialRemoval) {
+		t.Fatalf("err = %v, want ErrPartialRemoval", err)
+	}
+	recs, _ := log.Read()
+	if len(recs) != 1 || recs[0].Action != "partial" {
+		t.Fatalf("oplog deveria registrar a remoção parcial: %+v", recs)
+	}
+}
+
+// Regra 9: falha de log avisa, não silencia.
+func TestOpLogRemembersAppendFailure(t *testing.T) {
+	dir := t.TempDir()
+	log, _ := NewOpLogAt(filepath.Join(dir, "ops.log"))
+	os.Mkdir(filepath.Join(dir, "ops.log"), 0o755) // escrever vai falhar
+	log.Append(OpRecord{Mode: ModeDryRun, Path: "/x"})
+	if log.Err() == nil {
+		t.Fatal("falha de escrita no oplog não ficou registrada")
 	}
 }

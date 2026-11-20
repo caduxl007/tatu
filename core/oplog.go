@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -29,23 +30,39 @@ type OpRecord struct {
 	Reason string    `json:"reason,omitempty"`
 }
 
-// OpLog é o log de operações persistente.
+// OpLog é o log de operações persistente. Guarda a primeira falha de
+// escrita (Err): a operação segue, mas quem chamou TEM que avisar (regra 9).
 type OpLog struct {
 	path string
+	mu   sync.Mutex
+	err  error
+}
+
+// Err devolve a primeira falha de escrita, se houve.
+func (l *OpLog) Err() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.err
+}
+
+// OpLogDir é o diretório do operations.log (~/Library/Logs/tatu). Fica
+// DENTRO de uma raiz limpável (~/Library/Logs): clean e funil o tratam como
+// intocável (ADR-027).
+func OpLogDir(homeOpt string) string {
+	return filepath.Join(homeOrEnv(homeOpt), "Library", "Logs", "tatu")
 }
 
 // NewOpLog cria o log em ~/Library/Logs/tatu/operations.log.
 func NewOpLog() (*OpLog, error) {
-	home, err := homeDir()
-	if err != nil {
+	if _, err := homeDir(); err != nil {
 		return nil, err
 	}
-	return NewOpLogAt(filepath.Join(home, "Library", "Logs", "tatu", "operations.log"))
+	return NewOpLogAt(filepath.Join(OpLogDir(""), "operations.log"))
 }
 
 // NewOpLogAt cria o log num caminho injetado (embutidores da lib).
 func NewOpLogAt(path string) (*OpLog, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
 	return &OpLog{path: path}, nil
@@ -56,13 +73,28 @@ func (l *OpLog) Append(r OpRecord) error {
 	if r.Time.IsZero() {
 		r.Time = time.Now()
 	}
-	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	err := l.write(r)
 	if err != nil {
-		return fmt.Errorf("oplog: %w", err)
+		l.mu.Lock()
+		if l.err == nil {
+			l.err = err
+		}
+		l.mu.Unlock()
+	}
+	return err
+}
+
+func (l *OpLog) write(r OpRecord) error {
+	// 0600: caminhos de arquivos do usuário não são para outros usuários
+	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("oplog %s: %w", l.path, err)
 	}
 	defer f.Close()
-	enc := json.NewEncoder(f)
-	return enc.Encode(r)
+	if err := json.NewEncoder(f).Encode(r); err != nil {
+		return fmt.Errorf("oplog %s: %w", l.path, err)
+	}
+	return nil
 }
 
 // Read retorna todos os registros em ordem cronológica.

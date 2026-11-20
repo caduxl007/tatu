@@ -415,7 +415,9 @@ func ExecuteRoots(arts []Artifact, roots []string, olderThan time.Duration, log 
 			continue // protegeu ou ativou desde o preview: fica
 		}
 		if err := core.PurgeRemove(a.Path, a.Size, log); err != nil {
-			logSkip(log, a, err.Error())
+			if !errors.Is(err, core.ErrPartialRemoval) { // parcial já foi registrado
+				logSkip(log, a, err.Error())
+			}
 			continue
 		}
 		total += a.Size

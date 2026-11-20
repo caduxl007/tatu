@@ -22,9 +22,6 @@ type Whitelist struct {
 	Entries []string `json:"entries"`
 }
 
-// vazio-útil p/ chamadores: Matches em lista vazia sempre é false.
-var _ = Whitelist{}.Matches
-
 // WhitelistPath retorna o caminho do arquivo de whitelist.
 func WhitelistPath() string {
 	home, err := os.UserHomeDir()
@@ -97,8 +94,6 @@ func (wl Whitelist) Matches(path string) bool {
 	}
 	return false
 }
-
-func resolvePath(p string) string { return resolvePathIn("", p) }
 
 func resolvePathIn(home, p string) string {
 	if strings.HasPrefix(p, "~") {

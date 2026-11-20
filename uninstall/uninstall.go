@@ -122,7 +122,7 @@ func readInfoPlistFile(plistPath string) (bundleID, executable string, err error
 		}
 	}
 	if bundleID == "" {
-		return "", "", fmt.Errorf("Info.plist sem CFBundleIdentifier")
+		return "", "", fmt.Errorf("sem CFBundleIdentifier no Info.plist")
 	}
 	return bundleID, executable, nil
 }

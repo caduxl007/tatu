@@ -434,11 +434,6 @@ func actionFor(m core.OpMode) string {
 	}
 }
 
-func expand(p string) string {
-	home, _ := os.UserHomeDir()
-	return expandHome(home, p)
-}
-
 // expandHome resolve ~ contra o home dado (injeção p/ lib).
 func expandHome(home, p string) string {
 	if len(p) > 1 && p[0] == '~' {

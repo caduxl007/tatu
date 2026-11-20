@@ -845,7 +845,6 @@ func cmdPurge(args []string) error {
 				total += a.Size
 			}
 		}
-		var runErr error
 		if !*dryRun {
 			total = purge.Execute(arts, time.Duration(olderThan), log)
 		}
@@ -854,8 +853,7 @@ func cmdPurge(args []string) error {
 			OlderThan string           `json:"older_than"`
 			Artifacts []purge.Artifact `json:"artifacts"`
 			Total     int64            `json:"total"`
-			Error     string           `json:"error,omitempty"`
-		}{*dryRun, durString(time.Duration(olderThan)), arts, total, errToMsg(runErr)}
+		}{*dryRun, durString(time.Duration(olderThan)), arts, total}
 		return encodeThen(log, out)
 	}
 

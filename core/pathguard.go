@@ -63,10 +63,6 @@ func SafeHome(homeOpt string) (string, error) {
 	return home, nil
 }
 
-func expand(p string) string {
-	return expandIn("", p)
-}
-
 // expandIn resolve ~ contra home injetado ("" = $HOME do processo).
 func expandIn(homeOpt, p string) string {
 	if strings.HasPrefix(p, "~") {

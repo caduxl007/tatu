@@ -65,3 +65,25 @@ func TestUsagePlainWhenPiped(t *testing.T) {
 		t.Fatalf("expected Usage section, got %q", out)
 	}
 }
+
+// Duração negativa passava pelo time.ParseDuration ("-24h") e, no purge,
+// cutoff no futuro = TODO artifact elegível, inclusive projeto em uso.
+func TestDurationFlagRejectsNegative(t *testing.T) {
+	for _, in := range []string{"-24h", "-1s", "-1d"} {
+		var d durationFlag
+		if err := d.Set(in); err == nil {
+			t.Errorf("%q deveria ser recusado", in)
+		}
+	}
+}
+
+func TestPurgeRefusesAgeBelowMinimum(t *testing.T) {
+	hermeticCLI(t)
+	stdinPipe(t)
+	for _, age := range []string{"0s", "30m"} {
+		err := cmdPurge([]string{"--older-than", age, "--dry-run", "--json"})
+		if err == nil || !strings.Contains(err.Error(), "mínimo") {
+			t.Errorf("--older-than %s deveria ser recusado (proteção de idade desligada), err=%v", age, err)
+		}
+	}
+}

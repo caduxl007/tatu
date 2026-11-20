@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `purge --older-than` aceitava `0s` e valores negativos (`-24h`), o que
+  desligava a proteção de idade e tornava elegível até projeto em uso.
+  Durações negativas são recusadas em todos os comandos e o purge exige
+  no mínimo 1 dia.
 - Distribuição: o `checksums.txt` do CI tinha o prefixo `dist/` e o
   instalador nunca achava a entrada — instalar via `curl | bash` sempre
   falhava. Release agora sai de `scripts/release.sh`, com teste de ponta a

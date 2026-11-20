@@ -161,7 +161,7 @@ func (d *durationFlag) Set(v string) error {
 		unit, n = 7*24*time.Hour, strings.TrimSuffix(v, "w")
 	default:
 		parsed, err := time.ParseDuration(v)
-		if err != nil {
+		if err != nil || parsed < 0 {
 			return fmt.Errorf("duração inválida %q (unidades: s, m, h, d, w — ex.: 30d)", v)
 		}
 		*d = durationFlag(parsed)
@@ -176,6 +176,9 @@ func (d *durationFlag) Set(v string) error {
 	*d = durationFlag(time.Duration(count) * unit)
 	return nil
 }
+
+// minPurgeAge: abaixo disso o purge apagaria artifacts de projetos em uso.
+const minPurgeAge = 24 * time.Hour
 
 // planTotal soma os bytes elegíveis (não recusados/whitelisted) do plano.
 func planTotal(plan []clean.PlanItem) int64 {
@@ -667,6 +670,10 @@ func cmdPurge(args []string) error {
 	fs.Parse(args)
 	if err := noArgs(fs, "purge"); err != nil {
 		return err
+	}
+	// a idade é a proteção de projeto ATIVO: purge apaga para sempre
+	if time.Duration(olderThan) < minPurgeAge {
+		return fmt.Errorf("purge: --older-than abaixo do mínimo de %s (%s desligaria a proteção de projetos em uso)", durString(minPurgeAge), durString(time.Duration(olderThan)))
 	}
 
 	if *roots {

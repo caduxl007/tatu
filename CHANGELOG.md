@@ -58,6 +58,8 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- `status --watch`: com coleta mais lenta que o intervalo, podia emitir
+  mais um snapshot depois de cancelado (teste intermitente no CI).
 - App de menu bar: procurava `/usr/local/bin/tatu` primeiro, mas os
   instaladores escrevem em `~/.local/bin` — um binário antigo esquecido
   em `/usr/local/bin` vencia para sempre. Agora usa o instalado mais

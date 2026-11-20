@@ -45,3 +45,21 @@ func TestWatchClampsInterval(t *testing.T) {
 		t.Fatalf("err=%v n=%d, want nil/2", err, n)
 	}
 }
+
+// Callback lento (> intervalo): ticker e cancelamento ficam prontos juntos
+// e o select escolhia ao acaso — emitia DEPOIS do cancel. Repete para
+// tornar a corrida (50% por rodada) praticamente certa sem a correção.
+func TestWatchNeverEmitsAfterCancel(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		n := 0
+		Watch(ctx, MinInterval, func(*Snapshot) {
+			n++
+			time.Sleep(MinInterval + 50*time.Millisecond)
+			cancel()
+		})
+		if n != 1 {
+			t.Fatalf("rodada %d: emitiu %d snapshots após cancelar no primeiro", i, n)
+		}
+	}
+}

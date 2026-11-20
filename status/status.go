@@ -29,6 +29,11 @@ func Watch(ctx context.Context, interval time.Duration, emit func(*Snapshot)) er
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
+		// Ticker e cancelamento podem estar prontos juntos (coleta lenta);
+		// o select escolhe ao acaso — cancelado nunca emite de novo.
+		if ctx.Err() != nil {
+			return nil
+		}
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		emit(Collect(cctx))
 		cancel()

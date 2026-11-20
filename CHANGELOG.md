@@ -152,6 +152,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- App de menu bar: o timeout do CLI só mandava SIGTERM e depois esperava a
+  saída sem limite — processo que ignora TERM ou neto segurando a saída
+  travava o app em "Limpando…". Agora escala para SIGKILL e a espera tem
+  prazo.
 - `scan`: o prazo do `Tree` não valia dentro dos walks já iniciados (uma
   montagem de rede travada segurava o scan para sempre, contra o ADR-005).
 - `clean`: reivindicação de subpasta só valia para filhos diretos — um

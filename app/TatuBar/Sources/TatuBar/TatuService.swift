@@ -109,9 +109,24 @@ struct ProcessRunner: TatuRunning {
         }
     }
 
-    private final class Box: @unchecked Sendable { var data = Data(); var timedOut = false }
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _data = Data()
+        private var _flag = false
+        var data: Data {
+            get { lock.withLock { _data } }
+            set { lock.withLock { _data = newValue } }
+        }
+        var flag: Bool {
+            get { lock.withLock { _flag } }
+            set { lock.withLock { _flag = newValue } }
+        }
+    }
 
-    private static func runBlocking(path: String, args: [String], timeout: TimeInterval) -> Result<Data, TatuError> {
+    /// Depois do SIGTERM, quanto esperar antes do SIGKILL.
+    static let killGrace: TimeInterval = 1
+
+    static func runBlocking(path: String, args: [String], timeout: TimeInterval) -> Result<Data, TatuError> {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
@@ -122,24 +137,34 @@ struct ProcessRunner: TatuRunning {
         do { try p.run() } catch { return .failure(.launch(error.localizedDescription)) }
         input.fileHandleForWriting.closeFile()
 
-        let stdout = Box(), stderr = Box(), state = Box()
-        let group = DispatchGroup()
+        let stdout = Box(), stderr = Box(), timedOut = Box()
+        let pipes = DispatchGroup()
         for (pipe, box) in [(out, stdout), (err, stderr)] {
-            group.enter()
+            pipes.enter()
             DispatchQueue.global(qos: .utility).async {
                 box.data = pipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
+                pipes.leave()
             }
         }
+        // Prazo de verdade: SIGTERM no limite, SIGKILL se ignorar.
+        let pid = p.processIdentifier
         let killer = DispatchWorkItem {
-            if p.isRunning { state.timedOut = true; p.terminate() }
+            guard p.isRunning else { return }
+            timedOut.flag = true
+            p.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + killGrace) {
+                if p.isRunning { kill(pid, SIGKILL) }
+            }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
         p.waitUntilExit()
         killer.cancel()
-        group.wait()
-
-        if state.timedOut { return .failure(.timeout) }
+        // Neto herdando o stdout segura o pipe aberto depois que o filho sai:
+        // espera os pipes com limite, nunca para sempre.
+        if pipes.wait(timeout: .now() + timeout + killGrace) == .timedOut {
+            return .failure(.timeout)
+        }
+        if timedOut.flag { return .failure(.timeout) }
         guard p.terminationStatus == 0 else {
             return .failure(.failed(status: p.terminationStatus,
                                     stderr: String(decoding: stderr.data, as: UTF8.self)))

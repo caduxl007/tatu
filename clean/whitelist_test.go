@@ -191,3 +191,27 @@ func TestDanglingWhitelistSymlinkFailsClosed(t *testing.T) {
 		t.Fatalf("symlink quebrado deveria falhar fechado, err=%v", err)
 	}
 }
+
+// Entrada da whitelist que é um symlink protegia só o DESTINO; o próprio
+// link (dentro do cache) era apagado.
+func TestWhitelistedSymlinkItselfIsProtected(t *testing.T) {
+	home := newHome(t)
+	dest := seedCache(t, home, "Library/Logs/real", 10)
+	link := filepath.Join(home, "Library", "Caches", "Keep")
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	os.Symlink(dest, link)
+	wl, err := loadWhitelistAt(writeTemp(t, home, "~/Library/Caches/Keep\n"), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !wl.Matches("~/Library/Caches/Keep") {
+		t.Error("o próprio link na whitelist deveria estar protegido")
+	}
+}
+
+func writeTemp(t *testing.T, dir, content string) string {
+	t.Helper()
+	p := filepath.Join(dir, "wl-"+t.Name())
+	os.WriteFile(p, []byte(content), 0o644)
+	return p
+}

@@ -129,3 +129,47 @@ func TestFunnelRefusesOwnOplogDir(t *testing.T) {
 		t.Fatal("operations.log sumiu")
 	}
 }
+
+// RemoveCleanPathIn validava o caminho EXPANDIDO (~ → home) mas apagava a
+// string crua: "~/Library/Caches/X" apagava ./~/Library/Caches/X do cwd.
+func TestFunnelRemovesExactlyWhatItValidated(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cwd := t.TempDir()
+	orig, _ := os.Getwd()
+	os.Chdir(cwd)
+	t.Cleanup(func() { os.Chdir(orig) })
+	decoy := filepath.Join(cwd, "~", "Library", "Caches", "X")
+	os.MkdirAll(decoy, 0o755)
+	real := filepath.Join(home, "Library", "Caches", "X")
+	os.MkdirAll(real, 0o755)
+
+	if err := RemoveCleanPathIn("", "~/Library/Caches/X"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(decoy); err != nil {
+		t.Error("apagou o caminho relativo do cwd em vez do validado")
+	}
+	if _, err := os.Stat(real); err == nil {
+		t.Error("o caminho validado deveria ter sido removido")
+	}
+	if err := RemoveCleanPathIn("", "Library/Caches/X"); err == nil {
+		t.Error("caminho relativo deveria ser recusado")
+	}
+}
+
+// Raiz permitida que é symlink (~/Library/Logs -> ~) alargava a allowlist:
+// o target user-logs limparia o home inteiro.
+func TestSymlinkedAllowedRootIsRefused(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	os.MkdirAll(filepath.Join(home, "Library"), 0o755)
+	os.MkdirAll(filepath.Join(home, "Documents"), 0o755)
+	os.Symlink(home, filepath.Join(home, "Library", "Logs"))
+	if err := ValidateCleanPath("~/Library/Logs/Documents"); err == nil {
+		t.Error("raiz permitida symlinkada não pode validar nada")
+	}
+	if err := ValidateCleanPath("~/Library/Logs"); err == nil {
+		t.Error("raiz permitida symlinkada não pode validar a si mesma")
+	}
+}

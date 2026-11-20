@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- Funil do clean e symlinks: o funil validava o caminho com `~` expandido
+  e apagava a string crua (relativa ao cwd); uma raiz permitida que fosse
+  symlink (`~/Library/Logs -> ~`) alargava a allowlist ao home inteiro; e
+  um alvo cuja pasta é symlink tinha prévia ≠ ação. Os três são recusados.
 - `uninstall`: a detecção de app aberto falhava aberta — processo rodando
   de dentro do bundle com outro nome (helper, login item), app sem
   `CFBundleExecutable` ou `ps` indisponível contavam como "fechado". Agora

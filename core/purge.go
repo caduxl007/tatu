@@ -161,26 +161,39 @@ func checkPurgeArea(resolved string) error {
 // revalidar contra a allowlist. É o único caminho por onde a limpeza
 // de conteúdo de cache pode chamar RemoveAll — o funil (ADR-014).
 func RemoveCleanPathIn(homeOpt, path string) error {
-	if err := ValidateCleanPathIn(homeOpt, path); err != nil {
+	abs, err := funnelPath(homeOpt, path)
+	if err != nil {
 		return err
 	}
-	if err := refuseOwnLog(homeOpt, path); err != nil {
-		return err
+	return os.RemoveAll(abs) // exatamente o que foi validado
+}
+
+// funnelPath expande ~, exige caminho absoluto e valida — o funil age
+// sobre ESSA string (validar a expandida e apagar a crua apagava
+// ./~/Library/... relativo ao cwd).
+func funnelPath(homeOpt, path string) (string, error) {
+	abs := filepath.Clean(expandIn(homeOpt, path))
+	if !filepath.IsAbs(abs) {
+		return "", fmt.Errorf("%w: %q não é caminho absoluto", ErrProtectedPath, path)
 	}
-	return os.RemoveAll(path)
+	if err := ValidateCleanPathIn(homeOpt, abs); err != nil {
+		return "", err
+	}
+	if err := refuseOwnLog(homeOpt, abs); err != nil {
+		return "", err
+	}
+	return abs, nil
 }
 
 // TrashCleanPathIn move um filho de target de limpeza para a Lixeira
 // DEPOIS de revalidar contra a allowlist — o par de RemoveCleanPathIn
 // para targets com Trash: true.
 func TrashCleanPathIn(homeOpt, path string) (string, error) {
-	if err := ValidateCleanPathIn(homeOpt, path); err != nil {
+	abs, err := funnelPath(homeOpt, path)
+	if err != nil {
 		return "", err
 	}
-	if err := refuseOwnLog(homeOpt, path); err != nil {
-		return "", err
-	}
-	return MoveToTrashIn(homeOpt, path)
+	return MoveToTrashIn(homeOpt, abs)
 }
 
 // refuseOwnLog: o funil nunca apaga o diretório do operations.log nem um

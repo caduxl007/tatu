@@ -98,3 +98,39 @@ func TestPartialChildIsNotEligibleByAge(t *testing.T) {
 	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
 	mustExist(t, filepath.Join(child, "payload.bin"))
 }
+
+// Raiz de target que é symlink: o plano (WalkDir não segue a raiz) media o
+// link; a execução (ReadDir segue) apagava o conteúdo do destino.
+func TestSymlinkedTargetRootIsRefused(t *testing.T) {
+	home := newHome(t)
+	realDir := seedCache(t, home, "Library/Caches/real", 100000)
+	os.Symlink(realDir, filepath.Join(home, "Library", "Caches", "Link"))
+	targets := []Target{{ID: "link", Kind: KindUserCache, Label: "Link", Path: "~/Library/Caches/Link"}}
+	plan, err := Plan(targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan[0].Error == "" {
+		t.Fatalf("raiz symlinkada deveria ser recusada no plano: %+v", plan[0])
+	}
+	plan[0].Error = "" // PlanItem forjado: a execução também recusa
+	Execute(plan, false, nil)
+	mustExist(t, filepath.Join(realDir, "payload.bin"))
+}
+
+// Filho symlink: o plano usava a data do LINK, a execução a do destino
+// (os.Stat). Preview ≠ ação. Agora os dois usam o próprio link (Lstat).
+func TestSymlinkChildAgeUsesTheLinkItself(t *testing.T) {
+	home := newHome(t)
+	target := seedCache(t, home, "Library/Logs/antigo", 10)
+	past := time.Now().Add(-90 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(target, "payload.bin"), past, past)
+	os.Chtimes(target, past, past)
+	root := filepath.Join(home, "Library", "Caches", "App")
+	os.MkdirAll(root, 0o755)
+	link := filepath.Join(root, "link-recente") // o link é novo; o destino é velho
+	os.Symlink(target, link)
+	if childEligible(root, link, 30*24*time.Hour) {
+		t.Error("link recém-criado não é elegível por idade (o plano o mede pelo próprio link)")
+	}
+}

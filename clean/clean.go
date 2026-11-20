@@ -141,6 +141,11 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 			items = append(items, item)
 			continue
 		}
+		if targetRootIsSymlink(opts.home(), t.Path) {
+			item.Error = "refused: a pasta do alvo é um symlink (prévia e ação mediriam coisas diferentes)"
+			items = append(items, item)
+			continue
+		}
 		if wl.Matches(t.Path) {
 			item.Whitelisted = true
 			items = append(items, item)
@@ -172,6 +177,13 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Size > items[j].Size })
 	return items, nil
+}
+
+// targetRootIsSymlink: o WalkDir do plano não segue a raiz, o ReadDir da
+// execução segue — com raiz symlink, prévia ≠ ação. Recusa nos dois lados.
+func targetRootIsSymlink(home, p string) bool {
+	fi, err := os.Lstat(expandHome(home, p))
+	return err == nil && fi.Mode()&os.ModeSymlink != 0
 }
 
 // measureEligibleChildren mede apenas os filhos diretos idle há mais de
@@ -312,6 +324,10 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 		}
 		// Revalidação no limite da ação: PlanItem é público e pode ser
 		// montado à mão; o funil decide, não o preview (ADR-014).
+		if targetRootIsSymlink(home, it.Target.Path) {
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidação: pasta do alvo é um symlink")
+			continue
+		}
 		if verr := core.ValidateCleanPathIn(home, it.Target.Path); verr != nil {
 			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidação: "+verr.Error())
 			continue

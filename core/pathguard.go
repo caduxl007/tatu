@@ -128,6 +128,31 @@ func resolveIn(homeOpt, p string) string {
 	return abs
 }
 
+// rootIsReal: nenhum componente entre o home e a raiz permitida é symlink
+// (Lstat em cada nível: Library, Library/Logs…).
+func rootIsReal(homeOpt, root string) bool {
+	home := filepath.Clean(homeOrEnv(homeOpt))
+	rel, err := filepath.Rel(home, filepath.Clean(expandIn(homeOpt, root)))
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	cur := home
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if os.IsNotExist(err) {
+			return true // ainda não existe: nada a alargar
+		}
+		if err != nil {
+			return false
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidateCleanPath valida que path é um alvo de limpeza legítimo
 // (contra o $HOME do processo). Embutidores usam ValidateCleanPathIn.
 func ValidateCleanPath(path string) error {
@@ -153,6 +178,11 @@ func ValidateCleanPathIn(homeOpt, path string) error {
 	for _, root := range AllowedCleanRoots {
 		r := resolveIn(homeOpt, root)
 		if resolved == r || strings.HasPrefix(resolved, r+string(filepath.Separator)) {
+			// raiz (ou ~/Library no caminho) que é symlink alarga a allowlist:
+			// ~/Library/Logs -> ~ faria user-logs limpar o home inteiro
+			if !rootIsReal(homeOpt, root) {
+				return fmt.Errorf("%w: raiz %s é (ou passa por) um symlink", ErrProtectedPath, root)
+			}
 			if resolved != home && !strings.HasPrefix(resolved, home+string(filepath.Separator)) {
 				return ErrProtectedPath
 			}

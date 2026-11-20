@@ -70,3 +70,17 @@ func TestHomeDirInjectedOplogPaths(t *testing.T) {
 		}
 	}
 }
+
+// HOME ausente: WhitelistPath virava ".config/tatu/whitelist" relativo —
+// quase sempre inexistente, então a whitelist ficava VAZIA em silêncio.
+func TestPlanFailsClosedWithUnsafeHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	if _, err := Plan(DefaultTargets()); err == nil {
+		t.Error("HOME ausente: plano deveria falhar (whitelist não localizável)")
+	}
+	for _, home := range []string{"/", "relativo"} {
+		if _, err := PlanWithOpts(context.Background(), DefaultTargets(), Options{HomeDir: home}); err == nil {
+			t.Errorf("HomeDir %q: plano deveria falhar", home)
+		}
+	}
+}

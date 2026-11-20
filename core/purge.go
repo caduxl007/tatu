@@ -98,10 +98,10 @@ func checkPurgeArea(resolved string) error {
 			return fmt.Errorf("%q está sob raiz protegida %s", resolved, p)
 		}
 	}
-	home := resolve("~")
-	if home == "" || home == string(filepath.Separator) || !filepath.IsAbs(home) {
-		return fmt.Errorf("HOME indeterminado: purge recusado")
+	if _, err := SafeHome(""); err != nil {
+		return fmt.Errorf("purge recusado: %w", err)
 	}
+	home := resolve("~")
 	if PathWithin(home, resolved) {
 		return fmt.Errorf("%q é o home ou um ancestral dele", resolved)
 	}

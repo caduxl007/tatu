@@ -91,3 +91,23 @@ func TestPathWithinEdges(t *testing.T) {
 		}
 	}
 }
+
+// HOME "/" (ou relativo, ou ausente com cwd "/") transformava a allowlist
+// em /Library/* do SISTEMA. Home inseguro = recusa tudo (fail-closed).
+func TestUnsafeHomeRefusesEverything(t *testing.T) {
+	for _, home := range []string{"/", "relativo", "/nao/existe/home"} {
+		if err := ValidateCleanPathIn(home, "/Library/Caches/com.foo"); err == nil {
+			t.Errorf("home %q: /Library/Caches do sistema aceito", home)
+		}
+		if err := ValidateCleanPathIn(home, "~/Library/Caches/com.foo"); err == nil {
+			t.Errorf("home %q: ~/Library/Caches aceito", home)
+		}
+	}
+	t.Setenv("HOME", "")
+	if err := ValidateCleanPath("~/Library/Caches/com.foo"); err == nil {
+		t.Error("HOME ausente: caminho aceito")
+	}
+	if err := ValidatePurgeRoot("/Users/x/www"); err == nil {
+		t.Error("HOME ausente: raiz de purge aceita")
+	}
+}

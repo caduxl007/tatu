@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,32 @@ var AllowedCleanRoots = []string{
 }
 
 var ErrProtectedPath = errors.New("path is protected or outside allowed roots")
+
+// ErrUnsafeHome: HOME ausente, relativo, "/" ou inexistente. Toda raiz
+// permitida é relativa ao home — com HOME="/" a allowlist virava
+// /Library/* do sistema. Fail-closed.
+var ErrUnsafeHome = errors.New("unsafe or missing HOME")
+
+// SafeHome devolve o home efetivo (injetado ou $HOME) se for um diretório
+// absoluto existente e não for a raiz; senão ErrUnsafeHome.
+func SafeHome(homeOpt string) (string, error) {
+	home := homeOrEnv(homeOpt)
+	if home == "" || !filepath.IsAbs(home) {
+		return "", fmt.Errorf("%w: %q não é caminho absoluto", ErrUnsafeHome, home)
+	}
+	home = filepath.Clean(home)
+	if home == string(filepath.Separator) {
+		return "", fmt.Errorf("%w: home é a raiz do disco", ErrUnsafeHome)
+	}
+	fi, err := os.Stat(home)
+	if err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("%w: %q não é um diretório existente", ErrUnsafeHome, home)
+	}
+	if r, err := filepath.EvalSymlinks(home); err != nil || r == string(filepath.Separator) {
+		return "", fmt.Errorf("%w: %q resolve para a raiz ou não resolve", ErrUnsafeHome, home)
+	}
+	return home, nil
+}
 
 func expand(p string) string {
 	return expandIn("", p)
@@ -109,6 +136,9 @@ func ValidateCleanPath(path string) error {
 
 // ValidateCleanPathIn é ValidateCleanPath com home injetado ("" = $HOME).
 func ValidateCleanPathIn(homeOpt, path string) error {
+	if _, err := SafeHome(homeOpt); err != nil {
+		return fmt.Errorf("%w (%v)", ErrProtectedPath, err)
+	}
 	resolved := resolveIn(homeOpt, path)
 	if resolved == "" {
 		return ErrProtectedPath
@@ -123,7 +153,7 @@ func ValidateCleanPathIn(homeOpt, path string) error {
 	for _, root := range AllowedCleanRoots {
 		r := resolveIn(homeOpt, root)
 		if resolved == r || strings.HasPrefix(resolved, r+string(filepath.Separator)) {
-			if !strings.HasPrefix(resolved, home) {
+			if resolved != home && !strings.HasPrefix(resolved, home+string(filepath.Separator)) {
 				return ErrProtectedPath
 			}
 			return nil

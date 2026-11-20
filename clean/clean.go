@@ -21,8 +21,6 @@ import (
 // lib podem tratar com errors.Is.
 var ErrWhitelistUnreadable = errors.New("whitelist unreadable")
 
-var _ = core.ErrProtectedPath // garante dependência explícita do contrato core
-
 // Kind agrupa alvos por categoria (para UI agrupar).
 type Kind string
 
@@ -115,6 +113,11 @@ func (o Options) expand(p string) string {
 
 // PlanWithOpts é Plan com Options.
 func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanItem, error) {
+	// Sem home confiável não há whitelist localizável nem raiz válida:
+	// a limpeza inteira para (fail-closed), em vez de "whitelist vazia".
+	if _, err := core.SafeHome(opts.HomeDir); err != nil {
+		return nil, err
+	}
 	wlPath := opts.WhitelistPath
 	if wlPath == "" {
 		if opts.HomeDir != "" {

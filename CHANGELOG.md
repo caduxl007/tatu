@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `HOME` ausente, relativo, `/` ou inexistente: a allowlist virava
+  `/Library/*` do sistema e a whitelist um caminho relativo (vazia em
+  silêncio). Agora o plano falha e toda validação recusa
+  (`core.SafeHome`, `ErrUnsafeHome`).
 - CLI: a confirmação interativa vinha ANTES da lista — `clean` dizia "vai
   DELETAR os itens acima" sem nada acima, e `purge`/`--leftovers` só
   listavam depois do SIM. Agora clean, purge, uninstall (com cada leftover

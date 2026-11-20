@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `purge`: a checagem de arquivos versionados (ADR-017) rodava `git` com a
+  configuração do repo analisado — um `core.fsmonitor` malicioso num
+  projeto baixado executava código em qualquer `tatu purge` (inclusive
+  `--dry-run` e a prévia automática do app). O git agora roda com fsmonitor
+  e hooks desligados e sem `GIT_*` herdado (ADR-019).
 - `uninstall`: bundle ID ou nome de app hostil (`../../Documents`, `..`,
   vazio) virava caminho de leftover — `--with-data` podia mandar
   `~/Documents` ou `~/Library` inteiros para a Lixeira. Agora esses apps

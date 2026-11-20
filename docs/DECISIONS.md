@@ -353,6 +353,35 @@ depois, sem custo de tempo mensurável.
 (ADR-004 registra prévias). Mitigado pelo limiar de 10 min; um modo de
 prévia sem log exigiria rever o ADR-004 e a regra 9.
 
+## ADR-019 — Incidente: purge executava código de repositórios analisados (2026-11-20)
+
+**Falha:** a proteção do ADR-017 roda `git ls-files` em todo repo que
+contém um artifact. O git lê o `.git/config` do próprio repo, e
+`core.fsmonitor` é um COMANDO: um projeto baixado (zip, tarball, backup
+de colega) com `.git/` malicioso dentro de uma raiz de purge executava o
+script do atacante em qualquer `tatu purge`, inclusive `--dry-run` — e o
+app de menu bar roda essa prévia sozinho ao abrir (execução sem clique).
+`GIT_OPTIONAL_LOCKS=0` não impedia. Além disso, `GIT_DIR`/`GIT_WORK_TREE`
+herdados (hook, IDE) apontavam a consulta para outro repo e anulavam a
+proteção. Achado em revisão de segurança; reproduzido com arquivo-marcador.
+
+**Camada que deveria ter pego:** o próprio ADR-017 tratou o git como
+oráculo confiável. Todo processo externo que lê dado controlado por
+terceiros é superfície de ataque (mesma lição do `Info.plist`, ADR-015).
+
+**Decisões:**
+1. Repo analisado é NÃO confiável: `--no-optional-locks -c
+   core.fsmonitor=false -c core.hooksPath=/dev/null -c
+   core.untrackedCache=false` (config de linha de comando vence a do repo).
+2. Ambiente limpo: remove todo `GIT_*` herdado; `GIT_CONFIG_NOSYSTEM=1`,
+   `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0`.
+3. `WaitDelay` de 1 s: neto segurando o pipe não estica o timeout.
+4. Regra geral: chamar ferramenta externa sobre dado de terceiros exige
+   listar e neutralizar o que ela executa por configuração do dado.
+
+**Testes que travam:** `purge/purge_test.go` — fsmonitor configurado no
+repo não roda; `GIT_DIR` herdado não esconde arquivo versionado.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

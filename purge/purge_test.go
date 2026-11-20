@@ -279,3 +279,43 @@ func TestExecuteRechecksGitTracked(t *testing.T) {
 		t.Fatal("dist versionado deveria continuar no lugar")
 	}
 }
+
+// Repo não confiável (zip/tarball com .git/ dentro de uma raiz de purge):
+// `git ls-files` executava o core.fsmonitor do .git/config — execução de
+// código só por rodar `tatu purge --dry-run` ou abrir o app (ADR-019).
+func TestGitCheckNeverRunsRepoConfiguredCommands(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "baixado")
+	makeArtifact(t, proj, "dist", 10, 30*24*time.Hour)
+	gitRun(t, proj, "init", "-q")
+	marker := filepath.Join(home, "PWNED")
+	script := filepath.Join(home, "evil.sh")
+	os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755)
+	gitRun(t, proj, "config", "core.fsmonitor", script)
+
+	if _, err := Discover(context.Background(), 7*24*time.Hour, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("tatu executou o core.fsmonitor do repositório analisado")
+	}
+}
+
+// GIT_DIR/GIT_WORK_TREE herdados (hook, IDE) apontavam o ls-files para
+// OUTRO repo e o dist versionado parecia não versionado.
+func TestGitCheckIgnoresInheritedGitEnv(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "lib")
+	dist := makeArtifact(t, proj, "dist", 10, 30*24*time.Hour)
+	gitRun(t, proj, "init", "-q")
+	gitRun(t, proj, "add", "dist")
+	other := filepath.Join(home, "outro")
+	os.MkdirAll(other, 0o755)
+	gitRun(t, other, "init", "-q")
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+
+	if reason := gitTracked(dist); reason == "" {
+		t.Fatal("dist versionado deveria continuar protegido com GIT_* herdado")
+	}
+}

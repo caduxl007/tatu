@@ -270,8 +270,10 @@ func gitTracked(dir string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", parent, "ls-files", "-z", "--", filepath.Base(dir))
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0") // leitura não toca o index
+	args := append(append([]string{}, gitHardening...), "-C", parent, "ls-files", "-z", "--", filepath.Base(dir))
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = gitEnv(os.Environ())
+	cmd.WaitDelay = time.Second // não espera neto segurando o pipe além do timeout
 	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Sprintf("git tracking unverifiable (%v)", err)
@@ -280,6 +282,34 @@ func gitTracked(dir string) string {
 		return "contains files tracked by git in the parent repo"
 	}
 	return ""
+}
+
+// gitHardening: o repo analisado NÃO é confiável (zip/tarball com .git/
+// numa raiz de purge). Config de linha de comando vence a do repo:
+// nenhum comando configurado pelo repo roda, nada é escrito (ADR-019).
+var gitHardening = []string{
+	"--no-optional-locks",
+	"-c", "core.fsmonitor=false",
+	"-c", "core.hooksPath=/dev/null",
+	"-c", "core.untrackedCache=false",
+}
+
+// gitEnv remove todo GIT_* herdado (GIT_DIR/GIT_WORK_TREE de um hook ou
+// IDE apontariam o ls-files para outro repo) e ignora config de sistema e
+// global — só o repo e as flags acima decidem.
+func gitEnv(environ []string) []string {
+	out := make([]string, 0, len(environ)+4)
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, "GIT_") {
+			out = append(out, kv)
+		}
+	}
+	return append(out,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_TERMINAL_PROMPT=0",
+	)
 }
 
 // insideGitRepo procura .git (diretório ou arquivo de worktree/submodule)

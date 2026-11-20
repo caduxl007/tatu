@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- CLI: a confirmação interativa vinha ANTES da lista — `clean` dizia "vai
+  DELETAR os itens acima" sem nada acima, e `purge`/`--leftovers` só
+  listavam depois do SIM. Agora clean, purge, uninstall (com cada leftover
+  do `--with-data`) e `--leftovers` mostram o que será afetado e só então
+  pedem confirmação (regra 1).
 - `purge --older-than` aceitava `0s` e valores negativos (`-24h`), o que
   desligava a proteção de idade e tornava elegível até projeto em uso.
   Durações negativas são recusadas em todos os comandos e o purge exige

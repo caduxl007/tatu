@@ -83,10 +83,25 @@ func noArgs(fs *flag.FlagSet, cmd string) error {
 // confirmReal é o portão de modo real (regra 1 / ADR-003) de TODO comando
 // destrutivo: --dry-run e --yes passam direto; sem TTY recusa; num TTY só
 // "SIM" exato confirma.
-func confirmReal(cmd, prompt string, dryRun, yes bool) error {
+//
+// preview imprime o que será afetado IMEDIATAMENTE antes do prompt (regra 1:
+// ninguém confirma às cegas); devolve true se houve prompt — quem chamou
+// não precisa listar de novo.
+func confirmReal(cmd, prompt string, dryRun, yes bool, preview func(io.Writer)) (bool, error) {
 	fi, err := os.Stdin.Stat()
 	tty := err == nil && fi.Mode()&os.ModeCharDevice != 0
-	return confirmGate(os.Stdin, tty, os.Stdout, cmd, prompt, dryRun, yes)
+	return confirmGateWithPreview(os.Stdin, tty, os.Stdout, cmd, prompt, dryRun, yes, preview)
+}
+
+func confirmGateWithPreview(in io.Reader, tty bool, out io.Writer, cmd, prompt string, dryRun, yes bool, preview func(io.Writer)) (bool, error) {
+	if dryRun || yes || !tty {
+		return false, confirmGate(in, tty, out, cmd, prompt, dryRun, yes)
+	}
+	if preview != nil {
+		preview(out)
+		fmt.Fprintln(out)
+	}
+	return true, confirmGate(in, tty, out, cmd, prompt, dryRun, yes)
 }
 
 // confirmGate é confirmReal com entrada/saída injetadas. Lê a LINHA
@@ -177,6 +192,113 @@ func (d *durationFlag) Set(v string) error {
 	return nil
 }
 
+// printPurgeArtifacts lista por projeto (✓ elegível, ◎ fica e por quê) e
+// devolve o total elegível.
+func printPurgeArtifacts(w io.Writer, arts []purge.Artifact) int64 {
+	byProject := map[string][]purge.Artifact{}
+	var order []string
+	for _, a := range arts {
+		if _, ok := byProject[a.Project]; !ok {
+			order = append(order, a.Project)
+		}
+		byProject[a.Project] = append(byProject[a.Project], a)
+	}
+	sort.Strings(order)
+	var eligibleTotal int64
+	for _, proj := range order {
+		ui.Section(w, proj)
+		for _, a := range byProject[proj] {
+			idle := ui.HumanAge(a.Idle)
+			if !a.Eligible {
+				ui.Item(w, "◎", ui.Yellow, a.Name, ui.HumanBytes(a.Size), fmt.Sprintf("idle %s · %s", idle, a.Reason))
+				continue
+			}
+			eligibleTotal += a.Size
+			ui.Item(w, "✓", ui.Green, a.Name, ui.HumanBytes(a.Size), fmt.Sprintf("idle %s", idle))
+		}
+	}
+	return eligibleTotal
+}
+
+func printOrphans(w io.Writer, orphans []uninstall.Orphan, mark string) {
+	for _, o := range orphans {
+		fmt.Fprintf(w, "  %s %-10s %12s  %s\n", mark, o.Kind, ui.HumanBytes(o.Size), ui.TrimHome(o.Path))
+	}
+}
+
+// printUninstallPlan: o bundle e, com --with-data, CADA leftover que vai
+// junto (o usuário confirma vendo o que sai, não só o nome do app).
+func printUninstallPlan(w io.Writer, p *uninstall.Plan) {
+	if p.Refusal != "" {
+		fmt.Fprintf(w, "  ✗ %s — %s\n", p.App.Name, p.Refusal)
+		return
+	}
+	fmt.Fprintf(w, "  → %-28s %12s  %s\n", p.App.Name, ui.HumanBytes(p.BundleBytes), ui.TrimHome(p.App.Path))
+	if !p.WithData {
+		if len(p.Leftovers) > 0 {
+			fmt.Fprintf(w, "    (%d leftovers ficam — use --with-data para incluí-los)\n", len(p.Leftovers))
+		}
+		return
+	}
+	for _, lo := range p.Leftovers {
+		fmt.Fprintf(w, "    → %-10s %12s  %s\n", lo.Kind, ui.HumanBytes(lo.Size), ui.TrimHome(lo.Path))
+	}
+}
+
+// printCleanPlan lista o plano por seção (o que entra, o que fica e por quê).
+func printCleanPlan(w io.Writer, plan []clean.PlanItem, olderThan time.Duration, mode string) {
+	fmt.Fprintf(w, "\033[1mClean — %s\033[0m\n", mode)
+	if olderThan > 0 {
+		fmt.Fprintf(w, "%s(regra de idade: idle há mais de %s)%s\n", ui.Dim, durString(olderThan), ui.Reset)
+	}
+
+	sections := []struct {
+		kinds []clean.Kind
+		label string
+	}{
+		{[]clean.Kind{clean.KindDevCache}, "Developer tools"},
+		{[]clean.Kind{clean.KindBrowser}, "Browsers"},
+		{[]clean.Kind{clean.KindUserCache}, "User essentials"},
+		{[]clean.Kind{clean.KindLogs}, "Logs"},
+	}
+	shown := map[string]bool{}
+	for _, sec := range sections {
+		var items []clean.PlanItem
+		for _, it := range plan {
+			if shown[it.Target.ID] {
+				continue
+			}
+			for _, k := range sec.kinds {
+				if it.Target.Kind == k {
+					items = append(items, it)
+					shown[it.Target.ID] = true
+				}
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		ui.Section(w, sec.label)
+		for _, it := range items {
+			label, path := it.Target.Label, ui.TrimHome(it.Target.Path)
+			switch {
+			case it.Whitelisted:
+				ui.Item(w, "◎", ui.Yellow, label, "whitelisted", path)
+			case it.Error != "":
+				ui.Item(w, "✗", ui.Red, label, "skipped", path+" · "+it.Error)
+			case it.Size == 0:
+				ui.Item(w, "·", ui.Dim, label, ui.HumanBytes(0), path)
+			default:
+				age := ""
+				if !it.ModTime.IsZero() && olderThan > 0 {
+					age = fmt.Sprintf(" · idle ≤%s", ui.HumanAge(time.Since(it.ModTime)))
+				}
+				ui.Item(w, "✓", ui.Green, label, ui.HumanBytes(it.Size), path+age)
+			}
+		}
+	}
+}
+
 // minPurgeAge: abaixo disso o purge apagaria artifacts de projetos em uso.
 const minPurgeAge = 24 * time.Hour
 
@@ -227,7 +349,9 @@ func cmdClean(args []string) error {
 
 	// Portão de confirmação DEPOIS do plano: o usuário confirma vendo o
 	// que será afetado (e a whitelist já validada — fail-closed primeiro).
-	if err := confirmReal("clean", fmt.Sprintf("⚠  Isso vai DELETAR os itens acima (%s no total). Revise `tatu clean --dry-run` antes.", ui.HumanBytes(planTotal(plan))), *dryRun, *yes); err != nil {
+	previewed, err := confirmReal("clean", fmt.Sprintf("⚠  Isso vai DELETAR os itens acima (%s no total), sem passar pela Lixeira.", ui.HumanBytes(planTotal(plan))), *dryRun, *yes,
+		func(w io.Writer) { printCleanPlan(w, plan, time.Duration(olderThan), "VAI REMOVER") })
+	if err != nil {
 		return err
 	}
 
@@ -248,59 +372,12 @@ func cmdClean(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(out)
 	}
 
-	mode := "REMOVE"
-	if *dryRun {
-		mode = "PREVIEW (dry-run)"
-	}
-	fmt.Printf("\033[1mClean — %s\033[0m\n", mode)
-	if time.Duration(olderThan) > 0 {
-		fmt.Printf("%s(regra de idade: idle há mais de %s)%s\n", ui.Dim, durString(time.Duration(olderThan)), ui.Reset)
-	}
-
-	sections := []struct {
-		kinds []clean.Kind
-		label string
-	}{
-		{[]clean.Kind{clean.KindDevCache}, "Developer tools"},
-		{[]clean.Kind{clean.KindBrowser}, "Browsers"},
-		{[]clean.Kind{clean.KindUserCache}, "User essentials"},
-		{[]clean.Kind{clean.KindLogs}, "Logs"},
-	}
-	shown := map[string]bool{}
-	for _, sec := range sections {
-		var items []clean.PlanItem
-		for _, it := range plan {
-			if shown[it.Target.ID] {
-				continue
-			}
-			for _, k := range sec.kinds {
-				if it.Target.Kind == k {
-					items = append(items, it)
-					shown[it.Target.ID] = true
-				}
-			}
+	if !previewed {
+		mode := "REMOVE"
+		if *dryRun {
+			mode = "PREVIEW (dry-run)"
 		}
-		if len(items) == 0 {
-			continue
-		}
-		ui.Section(os.Stdout, sec.label)
-		for _, it := range items {
-			label, path := it.Target.Label, ui.TrimHome(it.Target.Path)
-			switch {
-			case it.Whitelisted:
-				ui.Item(os.Stdout, "◎", ui.Yellow, label, "whitelisted", path)
-			case it.Error != "":
-				ui.Item(os.Stdout, "✗", ui.Red, label, "skipped", path+" · "+it.Error)
-			case it.Size == 0:
-				ui.Item(os.Stdout, "·", ui.Dim, label, ui.HumanBytes(0), path)
-			default:
-				age := ""
-				if !it.ModTime.IsZero() && time.Duration(olderThan) > 0 {
-					age = fmt.Sprintf(" · idle ≤%s", ui.HumanAge(time.Since(it.ModTime)))
-				}
-				ui.Item(os.Stdout, "✓", ui.Green, label, ui.HumanBytes(it.Size), path+age)
-			}
-		}
+		printCleanPlan(os.Stdout, plan, time.Duration(olderThan), mode)
 	}
 
 	verb := "Freed"
@@ -465,7 +542,12 @@ func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 	for _, p := range pm.Plans {
 		names = append(names, p.App.Name)
 	}
-	if err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.", len(names), strings.Join(names, ", ")), dryRun, yes); err != nil {
+	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.", len(names), strings.Join(names, ", ")), dryRun, yes,
+		func(w io.Writer) {
+			for _, p := range pm.Plans {
+				printUninstallPlan(w, p)
+			}
+		}); err != nil {
 		return err
 	}
 
@@ -544,7 +626,9 @@ func runOrphans(dryRun, yes, asJSON bool) error {
 		sp.Stop()
 	}
 
-	if err := confirmReal("uninstall --leftovers", fmt.Sprintf("⚠  Mover %d leftovers órfãos para a Lixeira?", len(orphans)), dryRun, yes); err != nil {
+	previewed, err := confirmReal("uninstall --leftovers", fmt.Sprintf("⚠  Mover os %d leftovers acima para a Lixeira?", len(orphans)), dryRun, yes,
+		func(w io.Writer) { printOrphans(w, orphans, "→") })
+	if err != nil {
 		return err
 	}
 
@@ -561,8 +645,8 @@ func runOrphans(dryRun, yes, asJSON bool) error {
 			Errors  []string           `json:"errors,omitempty"`
 		}{dryRun, orphans, total, errStrings(errs)})
 	}
-	for _, o := range orphans {
-		fmt.Printf("  ✓ %-10s %12s  %s\n", o.Kind, ui.HumanBytes(o.Size), ui.TrimHome(o.Path))
+	if !previewed {
+		printOrphans(os.Stdout, orphans, "✓")
 	}
 	for _, e := range errs {
 		fmt.Fprintf(os.Stderr, "  ✗ %v\n", e)
@@ -588,7 +672,8 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 	if err != nil {
 		return err
 	}
-	if err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %s (%s) — vai para a Lixeira.", plan.App.Name, plan.App.BundleID), dryRun, yes); err != nil {
+	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %s (%s) — vai para a Lixeira.", plan.App.Name, plan.App.BundleID), dryRun, yes,
+		func(w io.Writer) { printUninstallPlan(w, plan) }); err != nil {
 		return err
 	}
 
@@ -712,7 +797,15 @@ func cmdPurge(args []string) error {
 		return err
 	}
 
-	if err := confirmReal("purge", fmt.Sprintf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts elegíveis (idle > %s).\nRevise `tatu purge --dry-run` antes.", durString(time.Duration(olderThan))), *dryRun, *yes); err != nil {
+	var eligibleBytes int64
+	for _, a := range arts {
+		if a.Eligible {
+			eligibleBytes += a.Size
+		}
+	}
+	previewed, err := confirmReal("purge", fmt.Sprintf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts ✓ acima (%s, idle > %s).", ui.HumanBytes(eligibleBytes), durString(time.Duration(olderThan))), *dryRun, *yes,
+		func(w io.Writer) { printPurgeArtifacts(w, arts) })
+	if err != nil {
 		return err
 	}
 
@@ -752,30 +845,11 @@ func cmdPurge(args []string) error {
 		return nil
 	}
 
-	// Agrupa por projeto.
-	byProject := map[string][]purge.Artifact{}
-	var order []string
-	for _, a := range arts {
-		if _, ok := byProject[a.Project]; !ok {
-			order = append(order, a.Project)
-		}
-		byProject[a.Project] = append(byProject[a.Project], a)
-	}
-	sort.Slice(order, func(i, j int) bool { return order[i] < order[j] })
-
 	var eligibleTotal int64
-	for _, proj := range order {
-		ui.Section(os.Stdout, proj)
-		for _, a := range byProject[proj] {
-			idle := ui.HumanAge(a.Idle)
-			switch {
-			case !a.Eligible:
-				ui.Item(os.Stdout, "◎", ui.Yellow, a.Name, ui.HumanBytes(a.Size), fmt.Sprintf("idle %s · %s", idle, a.Reason))
-			default:
-				eligibleTotal += a.Size
-				ui.Item(os.Stdout, "✓", ui.Green, a.Name, ui.HumanBytes(a.Size), fmt.Sprintf("idle %s", idle))
-			}
-		}
+	if previewed {
+		eligibleTotal = eligibleBytes
+	} else {
+		eligibleTotal = printPurgeArtifacts(os.Stdout, arts)
 	}
 
 	if !*dryRun {

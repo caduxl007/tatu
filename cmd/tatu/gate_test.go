@@ -244,3 +244,47 @@ func TestStrayArgumentRefusedOnReadOnlyCommands(t *testing.T) {
 		}
 	}
 }
+
+// Regra 1 (preview antes de tudo): o prompt dizia "vai DELETAR os itens
+// acima" sem nada acima — a lista só aparecia DEPOIS do SIM.
+func TestPromptComesAfterTheList(t *testing.T) {
+	marks := map[string]string{
+		"clean":               "User app cache",
+		"uninstall":           "FakeTool",
+		"uninstall-leftovers": "io.fantasma.app",
+		"purge":               "node_modules",
+	}
+	for _, c := range gateCases() {
+		t.Run(c.name, func(t *testing.T) {
+			home := hermeticCLI(t)
+			c.setup(t, home)
+			if c.name == "uninstall" { // o que vai junto com --with-data também
+				seed(t, filepath.Join(home, "Library", "Caches", "io.cadu.faketool", "x"), time.Time{})
+			}
+			out := filepath.Join(t.TempDir(), "stdout")
+			f, _ := os.Create(out)
+			orig := os.Stdout
+			os.Stdout = f
+			stdinTTYEmpty(t)
+			extra := []string{}
+			if c.name == "uninstall" {
+				extra = []string{"--with-data"}
+			}
+			c.run(extra...)
+			os.Stdout = orig
+			f.Close()
+			data, _ := os.ReadFile(out)
+			text := string(data)
+			prompt := strings.Index(text, "Confirmar?")
+			if prompt < 0 {
+				t.Fatalf("sem prompt: %q", text)
+			}
+			if !strings.Contains(text[:prompt], marks[c.name]) {
+				t.Errorf("o item afetado (%s) não aparece ANTES do prompt:\n%s", marks[c.name], text[:prompt])
+			}
+			if c.name == "uninstall" && !strings.Contains(text[:prompt], "Caches/io.cadu.faketool") {
+				t.Errorf("leftovers do --with-data não aparecem antes do prompt:\n%s", text[:prompt])
+			}
+		})
+	}
+}

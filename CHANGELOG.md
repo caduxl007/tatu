@@ -6,6 +6,10 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- CLI: nomes de app (o nome do arquivo `.app`), bundle IDs e caminhos eram
+  impressos crus — um nome com `ESC[2J`/CR repintava a listagem e o prompt
+  de confirmação. Caracteres de controle viram `?` (`ui.Safe`), e cores só
+  saem em terminal (pipe/arquivo recebem texto puro).
 - Funil do clean e symlinks: o funil validava o caminho com `~` expandido
   e apagava a string crua (relativa ao cwd); uma raiz permitida que fosse
   symlink (`~/Library/Logs -> ~`) alargava a allowlist ao home inteiro; e

@@ -302,3 +302,31 @@ func TestOplogFailureIsReported(t *testing.T) {
 		t.Fatalf("falha do oplog deveria ser reportada, err=%v", err)
 	}
 }
+
+// Nome de arquivo .app é dado de terceiros: com ESC/CR dentro, a listagem
+// e o prompt de confirmação eram repintados pelo próprio nome.
+func TestUntrustedNamesCannotInjectTerminalEscapes(t *testing.T) {
+	home := hermeticCLI(t)
+	evil := "Evil\x1b[2J\rApp"
+	app := filepath.Join(home, "Applications", evil+".app", "Contents")
+	os.MkdirAll(app, 0o755)
+	os.WriteFile(filepath.Join(app, "Info.plist"), []byte(`<?xml version="1.0"?><plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.cadu.evil</string></dict></plist>`), 0o644)
+	seed(t, filepath.Join(home, "Library", "Caches", "io.cadu.evil", "x"), time.Time{})
+
+	out := filepath.Join(t.TempDir(), "out")
+	f, _ := os.Create(out)
+	orig := os.Stdout
+	os.Stdout = f
+	cmdUninstall([]string{"--list"})
+	stdinTTYEmpty(t)
+	cmdUninstall([]string{"--bundle", "io.cadu.evil", "--with-data"})
+	os.Stdout = orig
+	f.Close()
+	data, _ := os.ReadFile(out)
+	for _, bad := range []string{"\x1b[2J", "\r"} {
+		if strings.Contains(string(data), bad) {
+			t.Errorf("saída contém %q vindo do nome do app:\n%q", bad, data)
+		}
+	}
+}

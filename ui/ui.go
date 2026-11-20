@@ -123,14 +123,52 @@ func (s *Spinner) Success(msg string) { s.finish("✓", "\033[32m", msg) }
 func (s *Spinner) Warn(msg string)    { s.finish("◎", "\033[33m", msg) }
 func (s *Spinner) Fail(msg string)    { s.finish("✗", "\033[31m", msg) }
 
-// Section imprime um cabeçalho de seção (➤ Label).
+// Section imprime um cabeçalho de seção (➤ Label). Cor só em TTY; o
+// texto passa por Safe (pode vir de dado de terceiros).
 func Section(w io.Writer, label string) {
-	fmt.Fprintf(w, "\n\033[1m➤ %s\033[0m\n", label)
+	if IsTTY(w) {
+		fmt.Fprintf(w, "\n\033[1m➤ %s\033[0m\n", Safe(label))
+		return
+	}
+	fmt.Fprintf(w, "\n➤ %s\n", Safe(label))
 }
 
-// Item imprime uma linha de resultado com marca e alinhamento.
+// Item imprime uma linha de resultado com marca e alinhamento. Nomes de
+// app e caminhos vêm de terceiros: tudo passa por Safe.
 func Item(w io.Writer, mark, color, label, value, rest string) {
-	fmt.Fprintf(w, " %s %-30s %12s  %s\n", color+mark+"\033[0m", label, value, rest)
+	m := mark
+	if IsTTY(w) {
+		m = color + mark + "\033[0m"
+	}
+	fmt.Fprintf(w, " %s %-30s %12s  %s\n", m, Safe(label), Safe(value), Safe(rest))
+}
+
+// Safe troca caracteres de controle (ESC, CR, BEL, C1 como U+009B…) por
+// "?": um nome de arquivo .app ou caminho com escape repintaria a tela ou o
+// prompt de confirmação. Tab vira espaço.
+func Safe(s string) string {
+	clean := true
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\t':
+			b.WriteRune(' ')
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+			b.WriteRune('?')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Cores reutilizáveis.

@@ -239,7 +239,7 @@ func printPurgeArtifacts(w io.Writer, arts []purge.Artifact) int64 {
 
 func printOrphans(w io.Writer, orphans []uninstall.Orphan, mark string) {
 	for _, o := range orphans {
-		fmt.Fprintf(w, "  %s %-10s %12s  %s\n", mark, o.Kind, ui.HumanBytes(o.Size), ui.TrimHome(o.Path))
+		fmt.Fprintf(w, "  %s %-10s %12s  %s\n", mark, o.Kind, ui.HumanBytes(o.Size), ui.Safe(ui.TrimHome(o.Path)))
 	}
 }
 
@@ -247,10 +247,10 @@ func printOrphans(w io.Writer, orphans []uninstall.Orphan, mark string) {
 // junto (o usuário confirma vendo o que sai, não só o nome do app).
 func printUninstallPlan(w io.Writer, p *uninstall.Plan) {
 	if p.Refusal != "" {
-		fmt.Fprintf(w, "  ✗ %s — %s\n", p.App.Name, p.Refusal)
+		fmt.Fprintf(w, "  ✗ %s — %s\n", ui.Safe(p.App.Name), ui.Safe(p.Refusal))
 		return
 	}
-	fmt.Fprintf(w, "  → %-28s %12s  %s\n", p.App.Name, ui.HumanBytes(p.BundleBytes), ui.TrimHome(p.App.Path))
+	fmt.Fprintf(w, "  → %-28s %12s  %s\n", ui.Safe(p.App.Name), ui.HumanBytes(p.BundleBytes), ui.Safe(ui.TrimHome(p.App.Path)))
 	if !p.WithData {
 		if len(p.Leftovers) > 0 {
 			fmt.Fprintf(w, "    (%d leftovers ficam — use --with-data para incluí-los)\n", len(p.Leftovers))
@@ -258,13 +258,17 @@ func printUninstallPlan(w io.Writer, p *uninstall.Plan) {
 		return
 	}
 	for _, lo := range p.Leftovers {
-		fmt.Fprintf(w, "    → %-10s %12s  %s\n", lo.Kind, ui.HumanBytes(lo.Size), ui.TrimHome(lo.Path))
+		fmt.Fprintf(w, "    → %-10s %12s  %s\n", lo.Kind, ui.HumanBytes(lo.Size), ui.Safe(ui.TrimHome(lo.Path)))
 	}
 }
 
 // printCleanPlan lista o plano por seção (o que entra, o que fica e por quê).
 func printCleanPlan(w io.Writer, plan []clean.PlanItem, olderThan time.Duration, mode string) {
-	fmt.Fprintf(w, "\033[1mClean — %s\033[0m\n", mode)
+	if ui.IsTTY(w) {
+		fmt.Fprintf(w, "\033[1mClean — %s\033[0m\n", mode)
+	} else {
+		fmt.Fprintf(w, "Clean — %s\n", mode)
+	}
 	if olderThan > 0 {
 		fmt.Fprintf(w, "%s(regra de idade: idle há mais de %s)%s\n", ui.Dim, durString(olderThan), ui.Reset)
 	}
@@ -426,7 +430,7 @@ func cmdScan(args []string) error {
 		if e.IsDir {
 			marker = "/"
 		}
-		fmt.Fprintf(w, "  %12s\t%s%s\t%d files\n", humanSize(e.Size), e.Name, marker, e.Files)
+		fmt.Fprintf(w, "  %12s\t%s%s\t%d files\n", humanSize(e.Size), ui.Safe(e.Name), marker, e.Files)
 	}
 	fmt.Fprintf(w, "\nTotal: %s · %d files · status: %s\n", humanSize(res.TotalSize), res.TotalFiles, res.Status)
 	return w.Flush()
@@ -468,7 +472,7 @@ func cmdStatus(args []string) error {
 			s.Memory.UsedPercent, humanSize(int64(s.Memory.UsedBytes)), humanSize(int64(s.Memory.TotalBytes)))
 	}
 	for _, e := range s.CollectErrs {
-		fmt.Fprintf(os.Stderr, "  warn: %s\n", e)
+		fmt.Fprintf(os.Stderr, "  warn: %s\n", ui.Safe(fmt.Sprint(e)))
 	}
 	return nil
 }
@@ -503,7 +507,7 @@ func cmdUninstall(args []string) error {
 			if a.Running {
 				state = " (running)"
 			}
-			fmt.Fprintf(w, "  %-40s %12s\t%s%s\n", a.BundleID, humanSize(a.Size), a.Name, state)
+			fmt.Fprintf(w, "  %-40s %12s\t%s%s\n", ui.Safe(a.BundleID), humanSize(a.Size), ui.Safe(a.Name), state)
 		}
 		return w.Flush()
 	}
@@ -559,7 +563,7 @@ func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 	for _, p := range pm.Plans {
 		names = append(names, p.App.Name)
 	}
-	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.", len(names), strings.Join(names, ", ")), dryRun, yes,
+	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.", len(names), ui.Safe(strings.Join(names, ", "))), dryRun, yes,
 		func(w io.Writer) {
 			for _, p := range pm.Plans {
 				printUninstallPlan(w, p)
@@ -666,7 +670,7 @@ func runOrphans(dryRun, yes, asJSON bool) error {
 		printOrphans(os.Stdout, orphans, "✓")
 	}
 	for _, e := range errs {
-		fmt.Fprintf(os.Stderr, "  ✗ %v\n", e)
+		fmt.Fprintf(os.Stderr, "  ✗ %s\n", ui.Safe(fmt.Sprint(e)))
 	}
 	verb := "Freed"
 	if dryRun {
@@ -689,7 +693,7 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 	if err != nil {
 		return err
 	}
-	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %s (%s) — vai para a Lixeira.", plan.App.Name, plan.App.BundleID), dryRun, yes,
+	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %s (%s) — vai para a Lixeira.", ui.Safe(plan.App.Name), ui.Safe(plan.App.BundleID)), dryRun, yes,
 		func(w io.Writer) { printUninstallPlan(w, plan) }); err != nil {
 		return err
 	}
@@ -717,14 +721,14 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 	if !dryRun {
 		mode = "EXECUTADO"
 	}
-	fmt.Fprintf(w, "Uninstall %s — %s\n\n", plan.App.Name, mode)
-	fmt.Fprintf(w, "  Bundle → Lixeira              %12s\t%s\n", humanSize(plan.BundleBytes), plan.App.Path)
+	fmt.Fprintf(w, "Uninstall %s — %s\n\n", ui.Safe(plan.App.Name), mode)
+	fmt.Fprintf(w, "  Bundle → Lixeira              %12s\t%s\n", humanSize(plan.BundleBytes), ui.Safe(plan.App.Path))
 	for _, lo := range plan.Leftovers {
 		action := "mantido (use --with-data)"
 		if withData {
 			action = "removido → Lixeira"
 		}
-		fmt.Fprintf(w, "  %-28s %12s\t%s [%s]\n", string(lo.Kind), humanSize(lo.Size), lo.Path, action)
+		fmt.Fprintf(w, "  %-28s %12s\t%s [%s]\n", string(lo.Kind), humanSize(lo.Size), ui.Safe(lo.Path), action)
 	}
 	fmt.Fprintf(w, "\n%s: %s\n", map[bool]string{true: "Would free", false: "Freed"}[dryRun], humanSize(total))
 	if err := w.Flush(); err != nil {
@@ -899,7 +903,7 @@ func cmdWhitelist(args []string) error {
 		return nil
 	}
 	for _, e := range wl.Entries {
-		fmt.Printf("  %s\n", e)
+		fmt.Printf("  %s\n", ui.Safe(e))
 	}
 	fmt.Println("\nAlvos que conflitem com essas entradas são mantidos (nunca limpos).")
 	return nil
@@ -931,7 +935,7 @@ func cmdHistory(args []string) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	for _, r := range recs {
 		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\n",
-			r.Time.Format("2006-01-02 15:04:05"), r.Mode, r.Action, humanSize(r.Bytes), r.Path)
+			r.Time.Format("2006-01-02 15:04:05"), r.Mode, r.Action, humanSize(r.Bytes), ui.Safe(r.Path))
 	}
 	return w.Flush()
 }

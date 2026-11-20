@@ -487,6 +487,38 @@ reivindique. São pequenos e vão para a Lixeira (reversível).
 
 **Testes que travam:** `uninstall/orphans_test.go`.
 
+## ADR-024 — Cadeia de release: script testado, SHA pinning, attestation, Go suportado (2026-11-20)
+
+**Contexto (revisão de segurança):** (1) o CI gravava `dist/tatu-…` no
+`checksums.txt` e o `install.sh` procura o nome puro — nenhuma instalação
+via `curl | bash` funcionava (falhava fechado e empurrava para o download
+manual sem verificação); (2) o job de release, com `contents: write`, rodava
+`softprops/action-gh-release@v2` e outras ações por TAG (mutável); (3) o
+checksum vinha da mesma origem do binário — integridade, não autoria;
+(4) Go 1.24 fora de suporte, com 2 CVEs alcançáveis no binário
+(`encoding/xml` sem limite de recursão, lendo `Info.plist` de terceiros);
+(5) o instalador não forçava HTTPS, não validava a versão e rodava pela
+metade se o download fosse interrompido.
+
+**Decisões:**
+1. `scripts/release.sh` é a única fonte de binários + checksums (CI e
+   testes); `scripts/test-install.sh` roda o `install.sh` de ponta a ponta
+   contra uma release local (`file://`) no CI: íntegra instala; adulterada,
+   sem checksum, `http://`, versão malformada e script truncado recusam.
+2. Builds `CGO_ENABLED=0 -trimpath -buildvcs=false`, iguais nas duas
+   arquiteturas.
+3. Ações fixadas por SHA; `gh release create` no lugar da ação de
+   terceiros; `persist-credentials: false`; sem cache no job de release.
+4. Attestation de proveniência (`actions/attest-build-provenance`);
+   verificação documentada (`gh attestation verify`). O instalador ainda
+   não exige — depende de `gh` autenticado na máquina do usuário.
+5. `go 1.25.0` mínimo + `toolchain go1.26.11`; `govulncheck` no código
+   (check) e nos binários (release). Versão de `govulncheck` fixada.
+6. Instalador: corpo em `main()`, curl `--proto =https --tlsv1.2` (também em
+   redirect; `file://` só para espelho local explícito), versão `vX.Y.Z`.
+
+**Pendente:** assinatura Developer ID + notarização (binário e app).
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

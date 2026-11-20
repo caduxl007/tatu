@@ -18,8 +18,12 @@ go vet ./... && gofmt -l .                   # gofmt -l must print nothing
 ./bin/tatu clean --dry-run --json             # same smoke CI runs (dry-run only)
 ```
 
-CI (`.github/workflows/ci.yml`, macos-latest) runs vet, `go test -race`, build,
-and dry-run smoke; `v*` tags build darwin arm64/amd64 binaries + checksums.
+CI (`.github/workflows/ci.yml`, macos-latest; actions pinned by SHA) runs vet,
+`go test -race`, `govulncheck`, build, `scripts/test-install.sh` (installer
+end-to-end against a local `file://` release), Swift tests and dry-run smoke;
+`v*` tags run `scripts/release.sh` (the only source of binaries + checksums),
+govulncheck on the binaries, provenance attestation and `gh release create`
+(ADR-024). Go: `go 1.25.0` minimum, `toolchain go1.26.11`.
 No external Go dependencies (ADR-006) — keep it stdlib-only.
 
 ## Language
@@ -86,4 +90,4 @@ its JSON. Tests: `cd app/TatuBar && swift test`.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…023, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…024, plus a "Pendentes" list of open decisions).

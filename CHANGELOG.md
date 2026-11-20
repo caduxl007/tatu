@@ -6,6 +6,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- Distribuição: o `checksums.txt` do CI tinha o prefixo `dist/` e o
+  instalador nunca achava a entrada — instalar via `curl | bash` sempre
+  falhava. Release agora sai de `scripts/release.sh`, com teste de ponta a
+  ponta do instalador no CI; ações fixadas por SHA; `gh release create` no
+  lugar de ação de terceiros; attestation de proveniência; Go 1.26 (fecha
+  2 CVEs da stdlib, um no parser de XML usado no `Info.plist`) com
+  `govulncheck`. Instalador só por HTTPS, versão validada e imune a
+  download interrompido (ADR-024).
 - `uninstall --leftovers`: dados de apps INSTALADOS eram marcados como
   órfãos (apps do Setapp, apps de iOS no Mac, bundle ID com outra caixa,
   dados compartilhados do fabricante, preferências que não são de app).

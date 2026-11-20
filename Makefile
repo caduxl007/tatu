@@ -1,4 +1,4 @@
-.PHONY: build test vet fmt install clean
+.PHONY: build test vet fmt install clean test-install
 
 BIN := bin/tatu
 # Default sem sudo (mesma filosofia do install.sh). Para /usr/local/bin:
@@ -9,7 +9,10 @@ build:
 	go build -ldflags "-X main.Version=$$(git describe --tags 2>/dev/null || echo dev)" -o $(BIN) ./cmd/tatu
 
 test:
-	go test ./...
+	go test -race ./...
+
+test-install: ## instalador de ponta a ponta contra release local (file://)
+	scripts/test-install.sh
 
 vet:
 	go vet ./...

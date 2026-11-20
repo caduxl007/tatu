@@ -13,9 +13,17 @@ curl -fsSL https://raw.githubusercontent.com/caduxl007/tatu/main/install.sh | ba
 ```
 
 Verificação de checksum **fail-closed** (mismatch aborta, nada é instalado),
-zero sudo (`~/.local/bin`). Pin de versão: `TATU_VERSION=v0.2.0`; prefixo:
-`TATU_PREFIX=…`. Ou direto do release: baixe o binário em
+só HTTPS, zero sudo (`~/.local/bin`). Pin de versão: `TATU_VERSION=v0.2.0`;
+prefixo: `TATU_PREFIX=…`. Ou direto do release: baixe o binário em
 [releases](https://github.com/caduxl007/tatu/releases) e confira o SHA-256.
+
+O checksum prova integridade, não autoria (binário e checksum vêm da mesma
+release). Para provar que o binário foi compilado pelo CI deste repositório
+a partir da tag, verifique a attestation de proveniência:
+
+```sh
+gh attestation verify tatu-vX.Y.Z-darwin-arm64 --repo caduxl007/tatu
+```
 
 ## Usando como lib
 

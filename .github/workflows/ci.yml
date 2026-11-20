@@ -9,12 +9,17 @@ on:
 permissions:
   contents: read
 
+# Ações de terceiros fixadas por SHA de commit (tag é mutável: uma tag
+# movida rodaria código novo com as permissões do job). Comentário = versão
+# para quem for atualizar. ADR-024.
 jobs:
   check:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Format check
@@ -23,8 +28,12 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race ./...
+      - name: Vulnerabilities (stdlib + deps)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Build
         run: make build
+      - name: Installer end-to-end (release local, file://)
+        run: scripts/test-install.sh
       - name: App tests (Swift)
         working-directory: app/TatuBar
         run: swift test
@@ -39,22 +48,29 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     permissions:
-      contents: write
+      contents: write     # criar a release
+      id-token: write     # attestation (OIDC)
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Build release binaries
+          cache: false # nada de cache restaurado no job que publica
+      - name: Build release binaries + checksums
+        run: scripts/release.sh "${GITHUB_REF_NAME}" dist
+      - name: Vulnerabilities in the shipped binaries
         run: |
-          VERSION=${GITHUB_REF#refs/tags/}
-          mkdir -p dist
-          GOOS=darwin GOARCH=arm64 go build -ldflags "-X main.Version=$VERSION" -o dist/tatu-$VERSION-darwin-arm64 ./cmd/tatu
-          GOOS=darwin GOARCH=amd64 go build -ldflags "-X main.Version=$VERSION" -o dist/tatu-$VERSION-darwin-amd64 ./cmd/tatu
-          shasum -a 256 dist/* > dist/checksums.txt
-      - uses: softprops/action-gh-release@v2
+          for b in dist/tatu-*; do
+            go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -mode=binary "$b"
+          done
+      - name: Provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          files: |
-            dist/tatu-*
-            dist/checksums.txt
-          generate_release_notes: true
+          subject-path: "dist/tatu-*"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --verify-tag --generate-notes

@@ -57,7 +57,6 @@ type Leftover struct {
 	Evidence string       `json:"evidence"` // "bundle-id" | "app-name"
 }
 
-// readInfoPlist usa decoder sequencial sobre o XML convertido.
 // readInfoPlist converte para XML (via plutil; nunca parsear saída de
 // `plutil -p`, que é instável) e extrai bundle ID e executable.
 // Decoder sequencial: chave atual captura o PRÓXIMO <string>, sem
@@ -72,7 +71,12 @@ func readInfoPlist(appPath string) (bundleID, executable string, err error) {
 		return "", "", fmt.Errorf("plutil: %w", err)
 	}
 	dec := xml.NewDecoder(strings.NewReader(string(out)))
-	var currentKey string
+	// Só o dict RAIZ conta: plutil ordena chaves, e um CFBundleIdentifier
+	// de dict aninhado (NSExtension…) vinha depois e vencia o do topo.
+	// depth = profundidade de dict; a chave do topo vale só se o PRÓXIMO
+	// elemento for <string> (array/dict/bool consomem a chave).
+	depth := 0
+	currentKey := ""
 	for {
 		tok, terr := dec.Token()
 		if terr != nil {
@@ -80,22 +84,34 @@ func readInfoPlist(appPath string) (bundleID, executable string, err error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if t.Name.Local == "key" {
+			switch {
+			case t.Name.Local == "key" && depth == 1 && currentKey == "":
 				var k string
 				if dec.DecodeElement(&k, &t) == nil {
 					currentKey = k
 				}
-			} else if t.Name.Local == "string" && currentKey != "" {
-				var s string
-				if dec.DecodeElement(&s, &t) == nil {
+			case t.Name.Local == "string" && depth == 1 && currentKey != "":
+				var v string
+				if dec.DecodeElement(&v, &t) == nil {
 					switch currentKey {
 					case "CFBundleIdentifier":
-						bundleID = s
+						bundleID = v
 					case "CFBundleExecutable":
-						executable = s
+						executable = v
 					}
 				}
 				currentKey = ""
+			default:
+				if depth == 1 {
+					currentKey = "" // valor não-string da chave do topo
+				}
+				if t.Name.Local == "dict" {
+					depth++
+				}
+			}
+		case xml.EndElement:
+			if t.Name.Local == "dict" {
+				depth--
 			}
 		}
 	}

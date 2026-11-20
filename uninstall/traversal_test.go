@@ -107,3 +107,30 @@ func TestExecuteRefusesHandCraftedAppPath(t *testing.T) {
 		assertExists(t, docs)
 	}
 }
+
+// plutil ordena as chaves: CFBundleIdentifier de um dict ANINHADO
+// (NSExtension) vinha depois e vencia o do topo — o `--with-data` mirava
+// os dados de OUTRO app. Só o dict raiz conta.
+func TestReadInfoPlistOnlyTopLevelKeys(t *testing.T) {
+	home := newHome(t)
+	app := filepath.Join(home, "Applications", "Sly.app", "Contents")
+	os.MkdirAll(app, 0o755)
+	plist := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+	<key>CFBundleExecutable</key><string>Sly</string>
+	<key>CFBundleIdentifier</key><string>io.cadu.sly</string>
+	<key>CFBundleURLTypes</key><array><string>com.google.Chrome</string></array>
+	<key>NSExtension</key><dict>
+		<key>CFBundleExecutable</key><string>Google Chrome</string>
+		<key>CFBundleIdentifier</key><string>com.google.Chrome</string>
+	</dict>
+</dict></plist>`
+	os.WriteFile(filepath.Join(app, "Info.plist"), []byte(plist), 0o644)
+	id, exe, err := readInfoPlist(filepath.Dir(app))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != "io.cadu.sly" || exe != "Sly" {
+		t.Fatalf("readInfoPlist = (%q, %q), want (io.cadu.sly, Sly)", id, exe)
+	}
+}

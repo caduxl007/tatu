@@ -6,6 +6,9 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `uninstall`: o leitor do `Info.plist` ignorava aninhamento — um
+  `CFBundleIdentifier` dentro de `NSExtension` vencia o do topo e o
+  `--with-data` mirava os dados de OUTRO app. Só o dict raiz conta agora.
 - `purge` e whitelist: o APFS não diferencia maiúsculas, mas as guardas
   comparavam strings — `~/library/...` passava pelo bloqueio de
   `~/Library` (apagando dados de apps para sempre), o home em outra caixa

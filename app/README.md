@@ -11,10 +11,11 @@ make app       # swift build + monta app/TatuBar/app/TatuBar.app
 open app/TatuBar/app/TatuBar.app
 ```
 
-Em dev, aponte o binário do repo sem instalar: `TATU_BIN=$PWD/bin/tatu`.
-Sem `TATU_BIN`, o app usa o binário instalado mais recente entre
-`~/.local/bin`, `/opt/homebrew/bin` e `/usr/local/bin` — reinstalar em
-qualquer um deles passa a valer. Testes: `swift test` em `app/TatuBar`.
+Em dev (build de debug), aponte o binário do repo: `TATU_BIN=$PWD/bin/tatu`.
+Em release, o app usa o primeiro binário CONFIÁVEL na ordem `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`: arquivo e pastas seus ou do root, sem
+escrita para grupo/outros (ADR-028). `/opt/homebrew/bin` é gravável pelo
+grupo admin e por isso não serve. Testes: `swift test` em `app/TatuBar`.
 
 ## Telas
 

@@ -87,8 +87,10 @@ previews/actions (an action needs a preview < 5 min old — ADR-018); all
 Liquid Glass goes through `Glass.swift` (`#if compiler(>=6.2)` + material
 fallback); test fixtures are real CLI JSON. It never deletes anything
 itself — `TatuService.swift` shells out to the installed `tatu` binary
-(`$TATU_BIN`, else the most recently modified of `~/.local/bin`,
-`/opt/homebrew/bin`, `/usr/local/bin` — `Tatu.resolveBinary`) and consumes
+(`$TATU_BIN` in debug builds only; else the first *trusted* — owned by the
+user or root, not group/other-writable — of `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`, fixed order — `Tatu.resolveBinary`,
+ADR-028) and consumes
 its JSON. Tests: `cd app/TatuBar && swift test`.
 
 ## Where to look first
@@ -97,4 +99,4 @@ its JSON. Tests: `cd app/TatuBar && swift test`.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…027, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…028, plus a "Pendentes" list of open decisions).

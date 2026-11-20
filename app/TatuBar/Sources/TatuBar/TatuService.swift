@@ -3,45 +3,61 @@ import Foundation
 // MARK: - Binário
 
 enum Tatu {
-    /// Caminho do binário instalado (ver resolveBinary).
-    static var binaryPath: String {
-        let fm = FileManager.default
-        return resolveBinary(
-            env: ProcessInfo.processInfo.environment,
-            home: NSHomeDirectory(),
-            isExecutable: { fm.isExecutableFile(atPath: $0) },
-            modificationDate: { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
-        )
+    /// Caminho do binário confiável, ou nil se não há (ver resolveBinary).
+    static var binaryPath: String? {
+        #if DEBUG
+        let allowEnv = true
+        #else
+        let allowEnv = false
+        #endif
+        return resolveBinary(env: ProcessInfo.processInfo.environment, home: NSHomeDirectory(),
+                             allowEnvOverride: allowEnv, isTrustedExecutable: isTrustedExecutable)
     }
 
-    /// TATU_BIN (dev) vence. Senão, entre os binários instalados, o mais
-    /// RECENTE: reinstalar em qualquer local passa a valer, e um binário
-    /// antigo esquecido em /usr/local/bin não sombreia o que os instaladores
-    /// (make install, install.sh) escrevem em ~/.local/bin. Empate segue a
-    /// ordem dos instaladores; nada instalado aponta para ~/.local/bin.
+    /// Ordem FIXA — o local dos instaladores primeiro. Data de modificação
+    /// não decide nada (é forjável). Só vale candidato que passa em
+    /// `isTrustedExecutable`. `TATU_BIN` só em build de debug, e só caminho
+    /// absoluto (ADR-028).
     static func resolveBinary(
         env: [String: String],
         home: String,
-        isExecutable: (String) -> Bool,
-        modificationDate: (String) -> Date?
-    ) -> String {
-        if let override = env["TATU_BIN"], !override.isEmpty { return override }
+        allowEnvOverride: Bool,
+        isTrustedExecutable: (String) -> Bool
+    ) -> String? {
+        if allowEnvOverride, let override = env["TATU_BIN"], override.hasPrefix("/") {
+            return override
+        }
         let candidates = [
             "\(home)/.local/bin/tatu",
             "/opt/homebrew/bin/tatu",
             "/usr/local/bin/tatu"
         ]
-        var best: (path: String, date: Date)?
-        for path in candidates where isExecutable(path) {
-            let date = modificationDate(path) ?? .distantPast
-            if best == nil || date > best!.date { best = (path, date) }
-        }
-        return best?.path ?? candidates[0]
+        return candidates.first(where: isTrustedExecutable)
     }
 
-    static var isInstalled: Bool {
-        FileManager.default.isExecutableFile(atPath: binaryPath)
+    /// Executável que só você (ou o root) pode trocar: arquivo e pastas —
+    /// a do link e a do destino resolvido — pertencem ao usuário ou ao root
+    /// e não são graváveis por grupo/outros. `/opt/homebrew/bin` (grupo
+    /// admin gravável) não passa: outro administrador plantaria um `tatu`.
+    static func isTrustedExecutable(_ path: String) -> Bool {
+        let fm = FileManager.default
+        guard fm.isExecutableFile(atPath: path) else { return false }
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        let uid = getuid()
+        func safe(_ p: String, isDir: Bool) -> Bool {
+            guard let a = try? fm.attributesOfItem(atPath: p),
+                  let owner = (a[.ownerAccountID] as? NSNumber)?.uint32Value,
+                  let mode = (a[.posixPermissions] as? NSNumber)?.uint16Value,
+                  let type = a[.type] as? FileAttributeType else { return false }
+            guard owner == uid || owner == 0, mode & 0o022 == 0 else { return false }
+            return isDir ? type == .typeDirectory : type == .typeRegular
+        }
+        let linkDir = (path as NSString).deletingLastPathComponent
+        let realDir = (resolved as NSString).deletingLastPathComponent
+        return safe(resolved, isDir: false) && safe(realDir, isDir: true) && safe(linkDir, isDir: true)
     }
+
+    static var isInstalled: Bool { binaryPath != nil }
 
     static let installCommand = "curl -fsSL https://raw.githubusercontent.com/caduxl007/tatu/main/install.sh | bash"
 }
@@ -85,8 +101,7 @@ protocol TatuRunning: Sendable {
 /// esperar um "SIM" que nunca vem.
 struct ProcessRunner: TatuRunning {
     func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError> {
-        let path = Tatu.binaryPath
-        guard FileManager.default.isExecutableFile(atPath: path) else { return .failure(.notInstalled) }
+        guard let path = Tatu.binaryPath else { return .failure(.notInstalled) }
         return await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 cont.resume(returning: Self.runBlocking(path: path, args: args, timeout: timeout))

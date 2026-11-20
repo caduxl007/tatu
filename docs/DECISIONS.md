@@ -602,6 +602,28 @@ silencia") não tinha mecanismo — `Append` retornava erro que ninguém lia.
 (`TestFunnelRefusesOwnOplogDir`), `core/purge_test.go` (parcial, falha de
 escrita), `cmd/tatu/gate_test.go` (`TestOplogFailureIsReported`).
 
+## ADR-028 — App: binário escolhido por ordem fixa e confiança, não por data (2026-11-20)
+
+**Contexto (revisão de segurança):** o app executa o `tatu` com `--yes`.
+A regra "o mais recente entre ~/.local/bin, /opt/homebrew/bin e
+/usr/local/bin vence" (introduzida para um binário velho em /usr/local/bin
+não sombrear reinstalações) deixava um `tatu` plantado com data forjada
+num diretório gravável por outros administradores (`/opt/homebrew/bin` é
+`drwxrwxr-x admin`) vencer o instalado. `TATU_BIN` valia em release
+(`launchctl setenv` por qualquer processo do usuário).
+
+**Decisões:**
+1. Ordem fixa: `~/.local/bin` (instaladores) → `/opt/homebrew/bin` →
+   `/usr/local/bin`. Data não decide nada.
+2. Só vale executável cujo arquivo e pastas (a do link e a do destino
+   resolvido) pertençam ao usuário ou ao root e não sejam graváveis por
+   grupo/outros (`Tatu.isTrustedExecutable`). Nenhum candidato confiável =
+   app mostra "não instalado".
+3. `TATU_BIN` só em build de debug e só caminho absoluto.
+
+**Pendente:** com releases assinadas (Developer ID), verificar a
+assinatura do binário contra o time.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

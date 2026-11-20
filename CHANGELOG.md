@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- App de menu bar: escolhia o binário `tatu` "mais recente" entre três
+  pastas — um binário plantado com data forjada em `/opt/homebrew/bin`
+  (gravável pelo grupo admin) venceria e rodaria com `--yes`. Agora a
+  ordem é fixa e só vale binário cujo arquivo e pasta só você (ou o root)
+  pode alterar; `TATU_BIN` só em build de debug (ADR-028).
 - CLI: nomes de app (o nome do arquivo `.app`), bundle IDs e caminhos eram
   impressos crus — um nome com `ESC[2J`/CR repintava a listagem e o prompt
   de confirmação. Caracteres de controle viram `?` (`ui.Safe`), e cores só

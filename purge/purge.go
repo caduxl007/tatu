@@ -194,6 +194,10 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 		a.Reason = reason
 		return a
 	}
+	if reason := missingProjectMarker(dir); reason != "" {
+		a.Reason = reason
+		return a
+	}
 	if reason := gitTracked(dir); reason != "" {
 		a.Reason = reason
 		return a
@@ -270,7 +274,10 @@ func gitTracked(dir string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	args := append(append([]string{}, gitHardening...), "-C", parent, "ls-files", "-z", "--", filepath.Base(dir))
+	// -t marca cada arquivo: "H " versionado, "? " novo e NÃO ignorado
+	// (trabalho não commitado). Ignorado pelo projeto = saída de build.
+	args := append(append([]string{}, gitHardening...), "-C", parent,
+		"ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard", "--", filepath.Base(dir))
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = gitEnv(os.Environ())
 	cmd.WaitDelay = time.Second // não espera neto segurando o pipe além do timeout
@@ -278,10 +285,45 @@ func gitTracked(dir string) string {
 	if err != nil {
 		return fmt.Sprintf("git tracking unverifiable (%v)", err)
 	}
-	if len(out) > 0 {
-		return "contains files tracked by git in the parent repo"
+	untracked := false
+	for _, entry := range strings.Split(string(out), "\x00") {
+		switch {
+		case strings.HasPrefix(entry, "? "):
+			untracked = true
+		case entry != "":
+			return "contains files tracked by git in the parent repo"
+		}
+	}
+	if untracked {
+		return "contains untracked files not ignored by the repo (uncommitted work)"
 	}
 	return ""
+}
+
+// projectMarkers: nomes GENÉRICOS só são artifact com o arquivo de projeto
+// da ferramenta ao lado — senão `internal/build` (código Go), `dist` de um
+// livro, `vendor` autoral seriam apagados para sempre (ADR-026).
+// node_modules/.next/.turbo são específicos da ferramenta e não precisam.
+var projectMarkers = map[string][]string{
+	"build":  {"package.json", "build.gradle", "build.gradle.kts", "settings.gradle", "CMakeLists.txt", "pyproject.toml", "setup.py", "Makefile", "pubspec.yaml"},
+	"dist":   {"package.json", "pyproject.toml", "setup.py", "Cargo.toml"},
+	"target": {"Cargo.toml", "pom.xml", "build.sbt", "project.clj"},
+	"vendor": {"go.mod", "composer.json", "Gemfile"},
+	".build": {"Package.swift"},
+}
+
+func missingProjectMarker(dir string) string {
+	markers, generic := projectMarkers[filepath.Base(dir)]
+	if !generic {
+		return ""
+	}
+	parent := filepath.Dir(dir)
+	for _, m := range markers {
+		if _, err := os.Stat(filepath.Join(parent, m)); err == nil {
+			return ""
+		}
+	}
+	return "no project file next to it (" + strings.Join(markers, ", ") + ")"
 }
 
 // gitHardening: o repo analisado NÃO é confiável (zip/tarball com .git/

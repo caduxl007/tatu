@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `purge`: pasta com nome genérico (`build`, `dist`, `target`, `vendor`)
+  sem arquivo de projeto ao lado (ex.: pacote Go `internal/build`) era
+  elegível, e arquivo novo não commitado nem ignorado dentro do artifact
+  não era protegido. Agora os dois ficam; num repo, só o que o projeto
+  ignora é elegível (ADR-026).
 - `purge`: a área permitida era uma lista de proibições — `/Applications`
   (node_modules de apps Electron), `/opt/homebrew`, `/Users/Shared` e
   `~/Documents` inteiro eram raízes válidas. Agora só o home (menos as

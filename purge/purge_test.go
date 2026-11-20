@@ -30,6 +30,12 @@ func setup(t *testing.T, projects string) string {
 
 func makeArtifact(t *testing.T, base, name string, size int64, age time.Duration) string {
 	t.Helper()
+	// artifact de projeto de verdade: com o arquivo de projeto ao lado
+	if marker, ok := map[string]string{"dist": "package.json", "build": "package.json",
+		"target": "Cargo.toml", "vendor": "go.mod", ".build": "Package.swift"}[name]; ok {
+		os.MkdirAll(base, 0o755)
+		os.WriteFile(filepath.Join(base, marker), []byte("{}"), 0o644)
+	}
 	dir := filepath.Join(base, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -263,6 +269,7 @@ func TestExecuteRechecksGitTracked(t *testing.T) {
 	proj := filepath.Join(home, "www", "lib")
 	dist := makeArtifact(t, proj, "dist", 100, 30*24*time.Hour)
 	gitRun(t, proj, "init", "-q")
+	os.WriteFile(filepath.Join(proj, ".gitignore"), []byte("dist/\n"), 0o644) // saída de build ignorada
 
 	arts, err := Discover(context.Background(), 7*24*time.Hour, nil)
 	if err != nil {
@@ -271,7 +278,7 @@ func TestExecuteRechecksGitTracked(t *testing.T) {
 	if len(arts) != 1 || !arts[0].Eligible {
 		t.Fatalf("dist não versionado deveria ser elegível: %+v", arts)
 	}
-	gitRun(t, proj, "add", "dist")
+	gitRun(t, proj, "add", "-f", "dist") // passou a ser versionado depois da prévia
 	if total := Execute(arts, 7*24*time.Hour, nil); total != 0 {
 		t.Fatalf("dist versionado após o preview foi apagado (%d bytes)", total)
 	}
@@ -317,5 +324,51 @@ func TestGitCheckIgnoresInheritedGitEnv(t *testing.T) {
 
 	if reason := gitTracked(dist); reason == "" {
 		t.Fatal("dist versionado deveria continuar protegido com GIT_* herdado")
+	}
+}
+
+func oldFile(t *testing.T, path string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte("package build"), 0o644)
+	past := time.Now().Add(-60 * 24 * time.Hour)
+	os.Chtimes(path, past, past)
+	os.Chtimes(filepath.Dir(path), past, past)
+}
+
+// build/dist/target/vendor/.build são nomes GENÉRICOS: um pacote Go
+// `internal/build` (código-fonte, fora do git, parado) era elegível para
+// exclusão permanente. Sem arquivo de projeto ao lado, fica (ADR-026).
+func TestGenericArtifactNeedsProjectMarker(t *testing.T) {
+	home := setup(t, "~/www")
+	src := filepath.Join(home, "www", "tool", "internal", "build")
+	oldFile(t, filepath.Join(src, "build.go"))
+	a := inspectArtifact(src, time.Now().Add(-7*24*time.Hour))
+	if a.Eligible || !strings.Contains(a.Reason, "project file") {
+		t.Fatalf("pasta build sem arquivo de projeto deveria ficar: %+v", a)
+	}
+	os.WriteFile(filepath.Join(filepath.Dir(src), "package.json"), []byte("{}"), 0o644)
+	if a := inspectArtifact(src, time.Now().Add(-7*24*time.Hour)); !a.Eligible {
+		t.Fatalf("com package.json ao lado é artifact de build: %+v", a)
+	}
+}
+
+// Num repo, arquivo NOVO (nem versionado nem ignorado) dentro do artifact é
+// trabalho não commitado: ls-files só protegia o que já era versionado.
+func TestUntrackedUnignoredFilesInRepoAreProtected(t *testing.T) {
+	home := setup(t, "~/www")
+	proj := filepath.Join(home, "www", "app")
+	build := makeArtifact(t, proj, "build", 10, 30*24*time.Hour)
+	gitRun(t, proj, "init", "-q")
+	gitRun(t, proj, "add", "package.json")
+	gitRun(t, proj, "commit", "-q", "-m", "init")
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+
+	if a := inspectArtifact(build, cutoff); a.Eligible || !strings.Contains(a.Reason, "untracked") {
+		t.Fatalf("build/ com arquivo novo não ignorado deveria ficar: %+v", a)
+	}
+	os.WriteFile(filepath.Join(proj, ".gitignore"), []byte("build/\n"), 0o644)
+	if a := inspectArtifact(build, cutoff); !a.Eligible {
+		t.Fatalf("build/ ignorado pelo projeto é saída de build: %+v", a)
 	}
 }

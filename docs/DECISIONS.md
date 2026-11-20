@@ -540,6 +540,33 @@ dado autoral). Supersede o item 2 do ADR-016 nesse ponto.
 **Testes que travam:** `core/purge_test.go` (`TestPurgeRootsAreAnAllowlist`,
 `TestPurgeRemoveRefusesOutsideAllowedAreas`). Smoke real inalterado (79).
 
+## ADR-026 — Purge exige contexto de projeto e protege trabalho não commitado (2026-11-20)
+
+**Contexto (revisão de segurança, com probe):** (1) `build`, `dist`,
+`target`, `vendor`, `.build` são nomes genéricos: um pacote Go
+`internal/build` fora do git e parado era elegível para exclusão
+permanente; (2) o `ls-files` do ADR-017 só protegia arquivo VERSIONADO —
+arquivo novo, nem versionado nem ignorado, dentro de `build/` (trabalho
+não commitado) era apagado.
+
+**Decisões:**
+1. Nome genérico só é artifact com o arquivo de projeto da ferramenta ao
+   lado (`package.json`, `Cargo.toml`, `go.mod`, `Package.swift`, `pom.xml`
+   etc. — tabela `projectMarkers`). `node_modules`/`.next`/`.turbo` são
+   específicos e não precisam.
+2. Dentro de um repo, uma única consulta `git ls-files -t --cached
+   --others --exclude-standard` (com o endurecimento do ADR-019): `H` =
+   versionado → fica; `?` = novo e não ignorado → fica. Só o que o projeto
+   IGNORA (saída de build declarada) é elegível.
+
+**Efeito real:** 79 → 78 elegíveis; o protegido é um `dist/` que o repo não
+ignora — o tatu não distingue build de trabalho; adicionar ao `.gitignore`
+resolve.
+
+**Testes que travam:** `purge/purge_test.go`
+(`TestGenericArtifactNeedsProjectMarker`,
+`TestUntrackedUnignoredFilesInRepoAreProtected`).
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

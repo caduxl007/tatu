@@ -103,6 +103,8 @@ struct PurgeDTO: Decodable {
                 ("active", "em uso recente"),
                 ("contains .git", "tem repositório git próprio"),
                 ("contains files tracked by git", "versionado no git do projeto"),
+                ("contains untracked files", "arquivo novo não commitado"),
+                ("no project file", "sem arquivo de projeto ao lado"),
                 ("git tracking unverifiable", "git não pôde confirmar"),
                 ("contains deployment key", "contém chave de deploy"),
                 ("contains key material", "contém chave"),

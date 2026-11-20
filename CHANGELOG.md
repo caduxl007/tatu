@@ -147,6 +147,9 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- `clean`: reivindicação de subpasta só valia para filhos diretos — um
+  alvo em `Caches/Google/Chrome` seria apagado junto com `Google/` pelo
+  alvo amplo (latente: nenhum alvo padrão é aninhado assim).
 - `status --watch`: com coleta mais lenta que o intervalo, podia emitir
   mais um snapshot depois de cancelado (teste intermitente no CI).
 - App de menu bar: procurava `/usr/local/bin/tatu` primeiro, mas os

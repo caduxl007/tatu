@@ -246,27 +246,38 @@ func childEligible(root, child string, olderThan time.Duration) bool {
 	return !e.Partial && e.ModTime.Before(cutoff) // parcial: idade não verificável
 }
 
-// nestedTargets indexa, para cada target, os caminhos absolutos dos
-// outros targets aninhados sob ele (home injetável para embutidores). Quem é específico "reivindica" o
-// subtree: o target amplo não mede nem limpa o que já tem dono — sem
-// isso, ~/Library/Caches contaria (e limparia) Yarn/Google/Arc duas vezes.
+// nestedTargets indexa, para cada target, os FILHOS DIRETOS dele que contêm
+// outro target (home injetável para embutidores). Quem é específico
+// "reivindica" o subtree: o target amplo não mede nem limpa o que já tem
+// dono — sem isso, ~/Library/Caches contaria (e limparia) Yarn/Google/Arc
+// duas vezes. A reivindicação sobe até o filho direto: com um target em
+// Caches/Google/Chrome, o amplo pula Google/ inteiro (plano e execução
+// comparam filhos diretos; o caminho profundo deixava Google/ ser apagado
+// com o Chrome dentro).
 func nestedTargets(targets []Target, home string) map[string][]string {
 	claims := make(map[string][]string)
+	add := func(id, abs, inner string) {
+		rel, err := filepath.Rel(abs, inner)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			return
+		}
+		child := filepath.Join(abs, strings.Split(rel, string(filepath.Separator))[0])
+		for _, c := range claims[id] {
+			if c == child {
+				return
+			}
+		}
+		claims[id] = append(claims[id], child)
+	}
 	logDir := core.OpLogDir(home)
 	for _, t := range targets {
 		abs := expandHome(home, t.Path)
 		// o diretório do operations.log é "reivindicado" pelo próprio tatu:
 		// ~/Library/Logs nunca o mede nem o limpa (ADR-027)
-		if strings.HasPrefix(logDir, abs+string(filepath.Separator)) {
-			claims[t.ID] = append(claims[t.ID], logDir)
-		}
+		add(t.ID, abs, logDir)
 		for _, other := range targets {
-			if other.ID == t.ID {
-				continue
-			}
-			oabs := expandHome(home, other.Path)
-			if strings.HasPrefix(oabs, abs+string(filepath.Separator)) {
-				claims[t.ID] = append(claims[t.ID], oabs)
+			if other.ID != t.ID {
+				add(t.ID, abs, expandHome(home, other.Path))
 			}
 		}
 	}

@@ -71,3 +71,33 @@ func TestTrashTargetOlderThanMatchesPlan(t *testing.T) {
 	mustNotExist(t, old)
 	mustExist(t, filepath.Join(home, ".Trash", "velho"))
 }
+
+// Reivindicação só valia para filhos DIRETOS: com um alvo em
+// Caches/Google/Chrome, o alvo amplo apagava Google/ inteiro (Chrome junto,
+// permanente) e liberava mais do que a prévia mostrou.
+func TestDeepClaimSurvivesBroadTarget(t *testing.T) {
+	home := newHome(t)
+	seedCache(t, home, "Library/Caches/Outro", 100)
+	chrome := seedCache(t, home, "Library/Caches/Google/Chrome", 1000)
+	seedCache(t, home, "Library/Caches/Google/Drive", 10)
+	targets := []Target{
+		{ID: "broad", Kind: KindUserCache, Label: "Caches", Path: "~/Library/Caches"},
+		{ID: "chrome", Kind: KindBrowser, Label: "Chrome", Path: "~/Library/Caches/Google/Chrome", Trash: true},
+	}
+	plan, err := Plan(targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var broadPlanned int64
+	for _, it := range plan {
+		if it.Target.ID == "broad" {
+			broadPlanned = it.Size
+		}
+	}
+	_, freed := Execute(plan, false, nil)
+	if freed["broad"] != broadPlanned {
+		t.Errorf("alvo amplo: prévia %d, ação %d", broadPlanned, freed["broad"])
+	}
+	mustExist(t, chrome)                                       // diretório do alvo fica
+	mustExist(t, filepath.Join(home, ".Trash", "payload.bin")) // conteúdo do Chrome foi pela regra DELE (Lixeira)
+}

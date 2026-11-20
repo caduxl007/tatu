@@ -86,4 +86,4 @@ its JSON. Tests: `cd app/TatuBar && swift test`.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…018, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…023, plus a "Pendentes" list of open decisions).

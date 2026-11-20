@@ -83,7 +83,7 @@ func TestValidatePurgeRoot(t *testing.T) {
 	for _, ok := range []string{
 		filepath.Join(home, "www"),
 		filepath.Join(home, "code", "clients"),
-		"/Volumes/Projetos",
+		"/Volumes/Projetos/code", // subpasta de volume externo
 	} {
 		if err := ValidatePurgeRoot(ok); err != nil {
 			t.Errorf("raiz %q deveria ser aceita: %v", ok, err)
@@ -128,5 +128,45 @@ func TestPurgeGuardsIgnoreLetterCase(t *testing.T) {
 	}
 	if err := ValidatePurgeRoot(filepath.Join(upperHome, "www")); err != nil {
 		t.Errorf("subpasta do home em outra caixa é raiz legítima: %v", err)
+	}
+}
+
+// Raiz de purge era blocklist: /Applications (node_modules dentro de apps
+// Electron), /opt/homebrew (pacotes globais), ~/Documents (dado autoral com
+// build/dist) eram aceitos. Agora é allowlist (ADR-025).
+func TestPurgeRootsAreAnAllowlist(t *testing.T) {
+	home := purgeHome(t)
+	for _, bad := range []string{
+		"/Applications", "/opt/homebrew", "/usr/local", "/Users/Shared", "/private/etc",
+		"~/Documents", "~/Desktop", "~/Downloads", "~/Pictures", "~/Applications",
+		"/Volumes/Externo", // raiz do volume inteiro
+		filepath.Join(home, "www", "Ferramenta.app", "Contents"),
+	} {
+		if err := ValidatePurgeRoot(bad); err == nil {
+			t.Errorf("raiz %q deveria ser recusada", bad)
+		}
+	}
+	for _, ok := range []string{"~/www", "~/Documents/code", "/Volumes/Externo/projetos"} {
+		if err := ValidatePurgeRoot(ok); err != nil {
+			t.Errorf("raiz %q deveria ser aceita: %v", ok, err)
+		}
+	}
+}
+
+// O funil exige o mesmo para cada artifact: fora do home/volume externo ou
+// dentro de um .app é recusado, venha de onde vier o caminho.
+func TestPurgeRemoveRefusesOutsideAllowedAreas(t *testing.T) {
+	home := purgeHome(t)
+	inApp := filepath.Join(home, "www", "Ferramenta.app", "Contents", "Resources", "node_modules")
+	mkdirWithFile(t, inApp)
+	outside := filepath.Join(filepath.Dir(home), "fora", "node_modules")
+	mkdirWithFile(t, outside)
+	for _, p := range []string{inApp, outside} {
+		if err := PurgeRemove(p, 0, nil); err == nil {
+			t.Errorf("PurgeRemove(%q) deveria recusar", p)
+		}
+		if _, err := os.Stat(filepath.Join(p, "f")); err != nil {
+			t.Errorf("%s apagado: %v", p, err)
+		}
 	}
 }

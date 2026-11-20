@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `purge`: a área permitida era uma lista de proibições — `/Applications`
+  (node_modules de apps Electron), `/opt/homebrew`, `/Users/Shared` e
+  `~/Documents` inteiro eram raízes válidas. Agora só o home (menos as
+  pastas-padrão inteiras) e subpastas de volumes externos, e nunca dentro
+  de um `.app` (ADR-025).
 - Whitelist: a execução não a relia (entrada adicionada entre a prévia e
   o SIM, ou `PlanItem` montado por embutidor, não protegia nada) e um
   symlink quebrado no lugar do arquivo contava como "sem whitelist". Agora

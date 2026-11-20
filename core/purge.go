@@ -86,8 +86,25 @@ func ValidatePurgeRoot(root string) error {
 	if root == "" || !filepath.IsAbs(abs) {
 		return fmt.Errorf("raiz %q: use caminho absoluto ou com ~", root)
 	}
-	return checkPurgeArea(resolve(filepath.Clean(abs)))
+	resolved := resolve(filepath.Clean(abs))
+	if err := checkPurgeArea(resolved); err != nil {
+		return err
+	}
+	// As pastas-padrão do macOS EM SI guardam dado autoral (um "build" ou
+	// "dist" em ~/Documents é trabalho do usuário). Subpasta delas, como
+	// ~/Documents/code, é escolha explícita e vale.
+	home := resolve("~")
+	for _, std := range userFolders {
+		p := filepath.Join(home, std)
+		if PathWithin(resolved, p) && PathWithin(p, resolved) {
+			return fmt.Errorf("raiz %q é a pasta ~/%s inteira — use a subpasta dos projetos (ex.: ~/%s/code)", root, std, std)
+		}
+	}
+	return nil
 }
+
+// userFolders: pastas-padrão do usuário que nunca são raiz de purge inteiras.
+var userFolders = []string{"Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music", "Public", "Applications"}
 
 // checkPurgeArea (caminho já resolvido): nunca "/", prefixo protegido,
 // o próprio home ou um ancestral dele, nem nada sob ~/Library.
@@ -107,6 +124,22 @@ func checkPurgeArea(resolved string) error {
 	}
 	if PathWithin(resolved, filepath.Join(home, "Library")) {
 		return fmt.Errorf("%q está sob ~/Library (dados de apps, nunca projeto)", resolved)
+	}
+	// Allowlist (ADR-025): projetos vivem no home ou num volume externo
+	// (/Volumes/<volume>/<pasta>). /Applications, /opt/homebrew, /usr/local,
+	// /Users/Shared… nunca.
+	underVolume := false
+	if rest, ok := strings.CutPrefix(strings.ToLower(resolved), "/volumes/"); ok {
+		underVolume = strings.Contains(strings.Trim(rest, "/"), "/")
+	}
+	if !PathWithin(resolved, home) && !underVolume {
+		return fmt.Errorf("%q está fora do home e de volumes externos (/Volumes/<volume>/<pasta>)", resolved)
+	}
+	// Dentro de um bundle .app é código de app (node_modules de Electron).
+	for _, part := range strings.Split(resolved, string(filepath.Separator)) {
+		if strings.HasSuffix(strings.ToLower(part), ".app") {
+			return fmt.Errorf("%q está dentro de um app (%s)", resolved, part)
+		}
 	}
 	return nil
 }

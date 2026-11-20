@@ -519,6 +519,27 @@ metade se o download fosse interrompido.
 
 **Pendente:** assinatura Developer ID + notarização (binário e app).
 
+## ADR-025 — Purge: área permitida é allowlist (2026-11-20)
+
+**Contexto (revisão de segurança):** `ValidatePurgeRoot` e o funil só
+recusavam SIP, `~/Library` e o home/ancestrais — uma blocklist. Aceitavam
+`/Applications` (node_modules dentro de apps Electron: idle, fora de git,
+elegíveis — apagar quebra o app), `/opt/homebrew` e `/usr/local` (pacotes
+globais), `/Users/Shared` e `~/Documents` inteiro (onde "build"/"dist" é
+dado autoral). Supersede o item 2 do ADR-016 nesse ponto.
+
+**Decisões:**
+1. Funil e raízes só aceitam caminho estritamente dentro do home, ou numa
+   subpasta de volume externo (`/Volumes/<volume>/<pasta>`; a raiz do
+   volume não).
+2. Nada dentro de um bundle `.app` (qualquer componente), em qualquer lugar.
+3. Raiz não pode ser uma pasta-padrão inteira (Documents, Desktop,
+   Downloads, Pictures, Movies, Music, Public, Applications); subpasta
+   explícita (`~/Documents/code`) vale.
+
+**Testes que travam:** `core/purge_test.go` (`TestPurgeRootsAreAnAllowlist`,
+`TestPurgeRemoveRefusesOutsideAllowedAreas`). Smoke real inalterado (79).
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

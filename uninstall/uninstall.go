@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/caduxl007/tatu/core"
 	"github.com/caduxl007/tatu/scan"
@@ -62,7 +63,12 @@ type Leftover struct {
 // Decoder sequencial: chave atual captura o PRÓXIMO <string>, sem
 // depender de alinhamento de índices entre listas paralelas.
 func readInfoPlist(appPath string) (bundleID, executable string, err error) {
-	plistPath := filepath.Join(appPath, "Contents", "Info.plist")
+	return readInfoPlistFile(filepath.Join(appPath, "Contents", "Info.plist"))
+}
+
+// readInfoPlistFile lê um Info.plist em qualquer caminho (apps de iOS no
+// Mac guardam o deles em Wrapper/<nome>.app/Info.plist).
+func readInfoPlistFile(plistPath string) (bundleID, executable string, err error) {
 	if _, statErr := os.Stat(plistPath); statErr != nil {
 		return "", "", fmt.Errorf("sem Info.plist: %w", statErr)
 	}
@@ -140,10 +146,103 @@ func ListAppsInRoots(ctx context.Context, roots []string) []App {
 // FindOrphans e de novo no limite da ação do ExecuteOrphans.
 func installedBundleIDs(ctx context.Context, roots []string) map[string]bool {
 	installed := map[string]bool{}
-	for _, a := range listApps(ctx, roots, false) {
-		installed[a.BundleID] = true
+	for _, id := range inventoryBundleIDs(ctx, roots) {
+		installed[strings.ToLower(id)] = true // APFS/LaunchServices: caixa não distingue app
+	}
+	for _, id := range SpotlightBundleIDs() {
+		installed[strings.ToLower(id)] = true
 	}
 	return installed
+}
+
+// inventoryDepth: quantos níveis de pasta (não-.app) descer nas raízes —
+// /Applications/Setapp, /Applications/Utilities, pastas do usuário.
+const inventoryDepth = 3
+
+// inventoryBundleIDs varre as raízes recursivamente (sem entrar em .app)
+// e lê o bundle ID de cada app — inclusive apps de iOS no Mac, que não têm
+// Contents/ e guardam o Info.plist em Wrapper/<nome>.app/.
+func inventoryBundleIDs(ctx context.Context, roots []string) []string {
+	var plists []string
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		entries, err := os.ReadDir(dir)
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		for _, e := range entries {
+			p := filepath.Join(dir, e.Name())
+			if !e.IsDir() {
+				continue
+			}
+			if strings.HasSuffix(e.Name(), ".app") {
+				plists = append(plists, filepath.Join(p, "Contents", "Info.plist"))
+				if wrapped, _ := filepath.Glob(filepath.Join(p, "Wrapper", "*.app", "Info.plist")); len(wrapped) > 0 {
+					plists = append(plists, wrapped...)
+				}
+				continue
+			}
+			if depth > 1 {
+				walk(p, depth-1)
+			}
+		}
+	}
+	for _, r := range roots {
+		walk(expand(r), inventoryDepth)
+	}
+
+	ids := make([]string, len(plists))
+	sem := make(chan struct{}, maxParallel())
+	var wg sync.WaitGroup
+	for i, pl := range plists {
+		wg.Add(1)
+		go func(i int, pl string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if id, _, err := readInfoPlistFile(pl); err == nil {
+				ids[i] = id
+			}
+		}(i, pl)
+	}
+	wg.Wait()
+	return ids
+}
+
+// SpotlightBundleIDs consulta o LaunchServices/Spotlight por apps em
+// QUALQUER lugar (outro volume, ~/Downloads). Soma ao inventário — nunca é
+// a única fonte (Spotlight pode estar desligado). Variável para testes.
+var SpotlightBundleIDs = spotlightBundleIDs
+
+func spotlightBundleIDs() []string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	paths, err := exec.CommandContext(ctx, "mdfind", "-0", "kMDItemContentType == 'com.apple.application-bundle'").Output()
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, p := range strings.Split(string(paths), "\x00") {
+		if p != "" {
+			files = append(files, p)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	// um único mdls para todos: valores separados por NUL
+	args := append([]string{"-name", "kMDItemCFBundleIdentifier", "-raw", "-nullMarker", ""}, files...)
+	out, err := exec.CommandContext(ctx, "mdls", args...).Output()
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, id := range strings.Split(string(out), "\x00") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // listApps lista bundles com Info.plist válido; measure=false pula a

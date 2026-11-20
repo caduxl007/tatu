@@ -19,10 +19,13 @@ func hermeticCLI(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	origApps, origSys := uninstall.AppsRoots, uninstall.SystemAppsRoots
+	origApps, origSys, origSpot := uninstall.AppsRoots, uninstall.SystemAppsRoots, uninstall.SpotlightBundleIDs
 	uninstall.AppsRoots = []string{"~/Applications"}
 	uninstall.SystemAppsRoots = []string{filepath.Join(home, "SystemApps")}
-	t.Cleanup(func() { uninstall.AppsRoots, uninstall.SystemAppsRoots = origApps, origSys })
+	uninstall.SpotlightBundleIDs = func() []string { return nil } // nada da máquina real
+	t.Cleanup(func() {
+		uninstall.AppsRoots, uninstall.SystemAppsRoots, uninstall.SpotlightBundleIDs = origApps, origSys, origSpot
+	})
 
 	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {

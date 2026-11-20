@@ -88,15 +88,16 @@ type Orphan struct {
 	Size int64  `json:"size"`
 }
 
-// orphanRoots: onde procurar bundle-IDs órfãos. Matching continua EXATO:
-// o nome do arquivo/diretório deve ser IGUAL ao bundle ID (ou <id>.plist,
-// <id>.savedState).
+// orphanRoots: onde procurar bundle-IDs órfãos. Matching continua EXATO
+// (sem caixa): o nome do arquivo/diretório deve ser IGUAL ao bundle ID (ou
+// <id>.savedState). Preferences ficam FORA (ADR-023): são KB de ganho e
+// cheias de domínios que não são apps (com.microsoft.office,
+// org.cups.PrintingPrefs) — o maior risco de falso positivo.
 var orphanRoots = []struct {
 	dir, ext string
 	kind     string
 }{
 	{"Library/Caches", "", "cache"},
-	{"Library/Preferences", ".plist", "preference"},
 	{"Library/Application Support", "", "data"},
 	{"Library/Saved Application State", ".savedState", "container"},
 	{"Library/WebKit", "", "container"},
@@ -151,7 +152,7 @@ func looksLikeHelperBundle(name string) bool {
 func installedPrefixGuard(name string, installed map[string]bool) bool {
 	labels := strings.Split(name, ".")
 	for i := len(labels) - 1; i > 0; i-- {
-		if installed[strings.Join(labels[:i], ".")] {
+		if installed[strings.ToLower(strings.Join(labels[:i], "."))] {
 			return true
 		}
 	}
@@ -205,6 +206,24 @@ func orphanBase(name, ext string) (string, bool) {
 	return strings.TrimSuffix(name, ext), true
 }
 
+// installedVendorGuard: algum app do MESMO fabricante (dois primeiros
+// labels: com.raycast) está instalado → o candidato é provável dado
+// compartilhado dele (com.raycast.shared) e fica. Prefixo de fabricante
+// usado só para RECUSAR — a direção segura da regra do ADR-010.
+func installedVendorGuard(name string, installed map[string]bool) bool {
+	labels := strings.Split(strings.ToLower(name), ".")
+	if len(labels) < 3 {
+		return false
+	}
+	vendor := labels[0] + "." + labels[1] + "."
+	for id := range installed {
+		if strings.HasPrefix(id, vendor) {
+			return true
+		}
+	}
+	return false
+}
+
 // isOrphanCandidate é o predicado COMPARTILHADO por FindOrphans e
 // ExecuteOrphans: preview e ação decidem pela mesma regra.
 func isOrphanCandidate(base string, installed map[string]bool) bool {
@@ -214,7 +233,8 @@ func isOrphanCandidate(base string, installed map[string]bool) bool {
 	if looksLikeHelperBundle(base) {
 		return false
 	}
-	return !installed[base] && !installedPrefixGuard(base, installed)
+	return !installed[strings.ToLower(base)] && !installedPrefixGuard(base, installed) &&
+		!installedVendorGuard(base, installed)
 }
 
 // orphanCheck revalida um Orphan no limite da ação (Orphan é público):

@@ -456,6 +456,37 @@ o teste existente só cobria uma reabertura uma hora depois.
 não autoriza; prévia de outra idade não aparece; resultados fora de ordem
 mantêm só a idade atual; cache datado no futuro é velho; recusa explica.
 
+## ADR-023 — Órfãos: inventário completo e nada de Preferences (2026-11-20)
+
+**Falha:** `uninstall --leftovers` montava a lista de apps instalados só com
+`Contents/Info.plist` de filhos DIRETOS das raízes, comparava bundle ID com
+caixa e varria Preferences. Em revisão de segurança (com probe) marcou como
+órfão — e ofereceu mandar para a Lixeira — dados de apps INSTALADOS: app do
+Setapp (`/Applications/Setapp/…`), app de iOS no Mac (sem `Contents/`),
+`dev.zed.zed` com o Zed instalado como `dev.zed.Zed`, domínios que não são
+apps (`com.microsoft.office`, `org.cups.PrintingPrefs`). Na máquina real,
+`com.raycast.shared` aparecia com o Raycast instalado. `Containers/<id>` é
+o dado inteiro de um app sandboxed.
+
+**Decisões:**
+1. Inventário = varredura recursiva das raízes (3 níveis, sem entrar em
+   `.app`) + apps de iOS (`Wrapper/*.app/Info.plist`) + Spotlight
+   (`mdfind` de bundles de app + um único `mdls`). Spotlight soma, nunca é
+   a única fonte; injetável (`SpotlightBundleIDs`) para testes herméticos.
+2. Bundle ID comparado sem caixa.
+3. Preferences fora da busca de órfãos: KB de ganho, maior risco.
+4. Fabricante com app instalado (dois primeiros labels) protege o
+   candidato — prefixo usado só para RECUSAR (direção segura do ADR-010).
+
+**Resultado real:** 45 → 12 candidatos, mesmos 1,7 GB recuperáveis.
+
+**Risco residual:** caches de ferramentas de linha de comando
+(`org.swift.swiftpm`) e diretórios com nome de SDK
+(`com.bugsnag.Bugsnag`) ainda aparecem: não há app cujo inventário os
+reivindique. São pequenos e vão para a Lixeira (reversível).
+
+**Testes que travam:** `uninstall/orphans_test.go`.
+
 ## Pendentes (decidir antes de publicar/evoluir)
 
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de

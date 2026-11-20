@@ -6,6 +6,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `uninstall --leftovers`: dados de apps INSTALADOS eram marcados como
+  órfãos (apps do Setapp, apps de iOS no Mac, bundle ID com outra caixa,
+  dados compartilhados do fabricante, preferências que não são de app).
+  Inventário agora inclui subpastas, apps de iOS e o Spotlight; IDs sem
+  caixa; Preferences fora da busca (ADR-023). Na máquina real: 45 → 12.
 - App de menu bar: prévia restaurada do disco autorizava ação se o app
   fosse reaberto em menos de 5 min, e a prévia salva de Projetos não
   guardava a idade — 90 dias na tela, `purge --yes --older-than 7d` na

@@ -88,6 +88,10 @@ func validateRoots(roots []string) error {
 	return nil
 }
 
+// keyExtensions: chave privada/certificado com chave (minúsculas; o nome é
+// comparado sem caixa). Qualquer um dentro do artifact = protegido.
+var keyExtensions = []string{".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".ppk", ".p8", ".mobileprovision"}
+
 // Artifact é um candidato encontrado.
 type Artifact struct {
 	Project  string        `json:"project"` // raiz do projeto (~/…)
@@ -251,14 +255,17 @@ func keyFilesIn(dir string) string {
 		if e.IsDir() {
 			continue
 		}
-		n := e.Name()
+		n := strings.ToLower(e.Name()) // ID_RSA, server.PEM também contam
 		for _, k := range KeyPatterns {
-			if n == k || n == k+".pub" {
-				return "contains deployment key: " + n
+			// id_ed25519, id_ed25519.pub, id_ed25519_sk, id_rsa-cert.pub…
+			if n == k || strings.HasPrefix(n, k+".") || strings.HasPrefix(n, k+"_") || strings.HasPrefix(n, k+"-") {
+				return "contains deployment key: " + e.Name()
 			}
 		}
-		if strings.HasSuffix(n, ".pem") || strings.HasSuffix(n, ".key") || strings.HasSuffix(n, ".pfx") {
-			return "contains key material: " + n
+		for _, ext := range keyExtensions {
+			if strings.HasSuffix(n, ext) {
+				return "contains key material: " + e.Name()
+			}
 		}
 	}
 	return ""

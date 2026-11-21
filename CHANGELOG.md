@@ -6,6 +6,9 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
 ## [Unreleased]
 
 ### Security
+- `purge`: a detecção de chave dentro do artifact diferenciava maiúsculas
+  (`ID_RSA`, `.PEM` passavam) e ignorava `.p12`, `.jks`, `.keystore`,
+  `.ppk`, `.p8`, `.mobileprovision` e variantes como `id_ed25519_sk`.
 - App de menu bar: escolhia o binário `tatu` "mais recente" entre três
   pastas — um binário plantado com data forjada em `/opt/homebrew/bin`
   (gravável pelo grupo admin) venceria e rodaria com `--yes`. Agora a

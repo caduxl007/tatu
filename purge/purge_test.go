@@ -396,3 +396,24 @@ func TestPartialScanIsNeverEligible(t *testing.T) {
 		t.Fatal("nada deveria ter sido apagado")
 	}
 }
+
+// Chave dentro do artifact = protegido. A checagem diferenciava caixa
+// (ID_RSA, .PEM passavam) e ignorava formatos comuns de chave/certificado.
+func TestKeyMaterialDetectionIsBroadAndCaseInsensitive(t *testing.T) {
+	for _, name := range []string{"ID_RSA", "server.PEM", "cert.p12", "release.jks", "app.keystore",
+		"putty.ppk", "AuthKey_X.p8", "dev.mobileprovision", "deploy.pfx", "id_ed25519_sk"} {
+		t.Run(name, func(t *testing.T) {
+			home := setup(t, "~/www")
+			dir := makeArtifact(t, filepath.Join(home, "www", "app"), "node_modules", 10, 30*24*time.Hour)
+			key := filepath.Join(dir, name)
+			os.WriteFile(key, []byte("x"), 0o600)
+			past := time.Now().Add(-30 * 24 * time.Hour)
+			os.Chtimes(key, past, past)
+			os.Chtimes(dir, past, past) // velho: só a chave pode proteger
+			a := inspectArtifact(dir, time.Now().Add(-7*24*time.Hour))
+			if a.Eligible || !strings.Contains(a.Reason, "key") {
+				t.Fatalf("%s dentro do artifact deveria proteger por chave: %+v", name, a)
+			}
+		})
+	}
+}

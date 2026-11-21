@@ -1,0 +1,1 @@
+{"dry_run":false,"older_than":"1w","artifacts":[{"project":"~/www/app","name":"node_modules","path":"/Users/teste/www/app/node_modules","size":2048,"files":1,"idle":59527997010354000,"eligible":true}],"total":2048}

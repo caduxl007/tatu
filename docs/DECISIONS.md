@@ -626,6 +626,18 @@ assinatura do binário contra o time.
 
 ## Pendentes (decidir antes de publicar/evoluir)
 
+- Idade do purge/clean usa só mtime: npm e extratores preservam mtime antigo
+  (artifact instalado ontem parece velho). `max(mtime, ctime)` seria mais
+  conservador, mas ctime não é ajustável em teste — precisa de outra
+  estratégia de teste antes.
+- Assinatura Developer ID + notarização (CLI e app); com ela, o app pode
+  verificar a assinatura do binário (ADR-028) e o instalador exigir a
+  attestation (ADR-024).
+- Oplog: um registro por target (não por arquivo), sem rotação e lido
+  inteiro por `history`; definir rotação e `history --limit`.
+- Órfãos: caches de ferramentas de linha de comando e pastas com nome de
+  SDK ainda aparecem (ADR-023).
+
 - Limpeza com exclusões (whitelist dentro do target) — só com testes de
   deleção seletiva (ver ADR-008).
 - Helper privilegiado (SMAppService) para caches de sistema.

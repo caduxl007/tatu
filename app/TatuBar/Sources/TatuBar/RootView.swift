@@ -98,14 +98,14 @@ struct NotInstalledView: View {
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 }
-                .buttonStyle(GlassButtonStyle(form: .circle))
+                .buttonStyle(TatuGlassButtonStyle(form: .circle))
                 .help("Copiar comando")
                 .accessibilityLabel(copied ? "Copiado" : "Copiar comando")
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button("Já instalei — verificar de novo", action: recheck)
-                .buttonStyle(GlassButtonStyle(tint: Tone.shell))
+                .buttonStyle(TatuGlassButtonStyle(tint: Tone.shell))
             Spacer()
         }
         .padding(.horizontal, 24)

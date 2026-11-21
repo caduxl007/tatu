@@ -152,6 +152,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/). Data: ISO 8601.
   bundles nem listar processos.
 
 ### Fixed
+- App de menu bar: ⌘R durante a ação da seção media o meio da operação e
+  marcava a prévia como fresca; o botão não virava "Atualizar prévia" ao
+  vencer os 5 min sem interação; dias iguais de anos diferentes colidiam
+  no histórico. Histórico decodificado fora da thread principal e agrupado
+  só quando os dados mudam.
 - App de menu bar: o timeout do CLI só mandava SIGTERM e depois esperava a
   saída sem limite — processo que ignora TERM ou neto segurando a saída
   travava o app em "Limpando…". Agora escala para SIGKILL e a espera tem

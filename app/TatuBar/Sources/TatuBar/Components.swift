@@ -244,7 +244,7 @@ struct ErrorNote: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.shell)
             }
             Button("Tentar de novo", action: retry)
-                .buttonStyle(GlassButtonStyle())
+                .buttonStyle(TatuGlassButtonStyle())
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -269,7 +269,7 @@ struct IconButton: View {
                            ? .linear(duration: 1).repeatForever(autoreverses: false) : .default,
                            value: spinning)
         }
-        .buttonStyle(GlassButtonStyle(form: .circle))
+        .buttonStyle(TatuGlassButtonStyle(form: .circle))
         .help(label)
         .accessibilityLabel(label)
     }
@@ -403,14 +403,14 @@ struct ActionBar: View {
                 HStack(spacing: 6) {
                     if confirming {
                         Button("Cancelar") { setConfirming(false) }
-                            .buttonStyle(GlassButtonStyle())
+                            .buttonStyle(TatuGlassButtonStyle())
                             .keyboardShortcut(.cancelAction)
                             .tatuGlassID("cancel", in: glass)
                         Button(model.confirmVerb) {
                             setConfirming(false)
                             onConfirm()
                         }
-                        .buttonStyle(GlassButtonStyle(tint: model.confirmTint))
+                        .buttonStyle(TatuGlassButtonStyle(tint: model.confirmTint))
                         .disabled(!armed)
                         .tatuGlassID("primary", in: glass)
                         .accessibilityHint("Executa a ação de verdade")
@@ -423,7 +423,7 @@ struct ActionBar: View {
                                 Text(model.primary).monospacedDigit()
                             }
                         }
-                        .buttonStyle(GlassButtonStyle(tint: model.primaryTint))
+                        .buttonStyle(TatuGlassButtonStyle(tint: model.primaryTint))
                         .disabled(!model.primaryEnabled)
                         .tatuGlassID("primary", in: glass)
                     }

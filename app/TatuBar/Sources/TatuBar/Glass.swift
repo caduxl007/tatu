@@ -96,7 +96,7 @@ private struct FallbackGlass<S: Shape>: ViewModifier {
 }
 
 /// Botão de vidro: cápsula (texto) ou círculo (ícone).
-struct GlassButtonStyle: ButtonStyle {
+struct TatuGlassButtonStyle: ButtonStyle {
     enum Form { case capsule, circle }
     var tint: Color? = nil
     var form: Form = .capsule
@@ -109,7 +109,7 @@ struct GlassButtonStyle: ButtonStyle {
 private struct GlassButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let tint: Color?
-    let form: GlassButtonStyle.Form
+    let form: TatuGlassButtonStyle.Form
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 

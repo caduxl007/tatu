@@ -142,3 +142,20 @@ final class OrphanLabelTests: XCTestCase {
         XCTAssertEqual(byID, ["com.a.b": "Dados web", "com.c.d": "Container", "com.e.f": "Preferências"])
     }
 }
+
+final class HistoryDayIdentityTests: XCTestCase {
+    /// O ID era o título ("19 de nov."): o mesmo dia em anos diferentes
+    /// colidia no ForEach (linhas trocadas/somem na lista).
+    func testSameDayInDifferentYearsHasDistinctIDs() throws {
+        let recs = try TatuJSON.decode([HistoryRecord].self, from: Data(#"""
+        [{"time":"2025-11-19T10:00:00-03:00","mode":"permanent","action":"removed","path":"/a","bytes":1},
+         {"time":"2026-11-19T10:00:00-03:00","mode":"permanent","action":"removed","path":"/b","bytes":1}]
+        """#.utf8))
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        let now = try XCTUnwrap(TatuDate.parse("2026-11-25T12:00:00-03:00"))
+        let days = HistoryDay.group(recs, includePreviews: false, now: now, calendar: cal)
+        XCTAssertEqual(days.count, 2)
+        XCTAssertNotEqual(days[0].id, days[1].id)
+    }
+}

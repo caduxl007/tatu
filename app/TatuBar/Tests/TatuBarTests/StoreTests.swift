@@ -6,11 +6,14 @@ final class FakeRunner: TatuRunning, @unchecked Sendable {
     var calls: [[String]] = []
     var fail: [String: String] = [:] // subcomando → stderr
     var delayByAge: [String: UInt64] = [:] // valor de --older-than → nanossegundos
+    var delayYes: UInt64 = 0 // atraso das ações (--yes)
     let lock = NSLock()
 
     func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError> {
         lock.withLock { calls.append(args) }
-        if let i = args.firstIndex(of: "--older-than"), i + 1 < args.count,
+        if args.contains("--yes"), delayYes > 0 {
+            try? await Task.sleep(nanoseconds: delayYes)
+        } else if let i = args.firstIndex(of: "--older-than"), i + 1 < args.count,
            let d = delayByAge[args[i + 1]] {
             try? await Task.sleep(nanoseconds: d)
         }
@@ -216,5 +219,25 @@ final class PreviewAuthorizationTests: XCTestCase {
             return XCTFail("recusa silenciosa: outcome = \(String(describing: store.outcome))")
         }
         XCTAssertTrue(msg.contains("prévia"), msg)
+    }
+}
+
+
+/// ⌘R durante a ação media o estado no MEIO da operação, marcava a prévia
+/// como fresca e a atualização pós-ação era pulada (isLoading).
+@MainActor
+final class RefreshDuringActionTests: XCTestCase {
+    func testRefreshIsIgnoredWhileTheSectionActionRuns() async {
+        let r = FakeRunner()
+        r.delayYes = 300_000_000
+        let store = TatuStore(runner: r)
+        await store.refresh(.caches)
+        let action = Task { await store.perform(.caches) }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        await store.refresh(.caches) // usuário aperta ⌘R no meio
+        await action.value
+        XCTAssertEqual(r.count(["clean", "--dry-run", "--json"]), 2,
+                       "só a prévia inicial e a do fim da ação")
+        XCTAssertNotNil(store.caches.actionableAt)
     }
 }

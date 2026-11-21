@@ -103,21 +103,25 @@ struct SectionScreen<Content: View>: View {
     @Environment(\.previewConfirming) private var previewConfirming
 
     var body: some View {
-        let bar = store.actionBar(section, itemCount: itemCount)
         DetailScreen(title: SectionCopy.of(section).title, subtitle: subtitle, onBack: back,
                      onRefresh: { Task { await store.refresh(section) } },
-                     refreshing: store.isLoading(section)) {
+                     refreshing: store.isLoading(section) || store.outcome == .running(section)) {
             if let error = store.error(section), store.amount(section) == nil {
                 ErrorNote(message: error) { Task { await store.refresh(section) } }
             } else {
                 content()
             }
         } bar: {
-            ActionBar(model: bar.model,
+            // reavalia periodicamente: a prévia vence aos 5 min sem interação
+            // e o botão precisa virar "Atualizar prévia" sozinho
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+                let bar = store.actionBar(section, itemCount: itemCount)
+                ActionBar(model: bar.model,
                       onPrimary: { Task { await store.refresh(section) } },
                       needsConfirmation: bar.confirms,
                       onConfirm: { Task { await store.perform(section) } },
                       startConfirming: previewConfirming && bar.confirms)
+            }
         }
         .onDisappear { if case .running = store.outcome {} else { store.clearOutcome() } }
     }

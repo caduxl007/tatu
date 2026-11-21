@@ -140,6 +140,9 @@ final class TatuStore: ObservableObject {
     }
 
     func refresh(_ s: Section) async {
+        // durante a ação da seção a prévia mediria o meio da operação; a
+        // ação já re-mede ao terminar
+        if case .running(s) = outcome { return }
         let args = previewArgs(s)
         let save: (Data) -> Void = { [cache, clock] data in cache?.save(s, args: args, data, at: clock()) }
         // resultado de argumentos que já não são os atuais (idade trocada
@@ -312,19 +315,27 @@ final class TatuStore: ObservableObject {
 
     // MARK: Carga genérica
 
-    private func load<D: Decodable, T>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
+    private func load<D: Decodable & Sendable, T>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
                                        _ type: D.Type, _ args: [String], timeout: TimeInterval,
                                        map: @escaping (D) -> T, onData: ((Data) -> Void)? = nil,
                                        isCurrent: (() -> Bool)? = nil) async {
         guard !self[keyPath: kp].isLoading else { return }
         self[keyPath: kp].isLoading = true
         let result = await runner.run(args, timeout: timeout)
+        // decodifica fora da main thread (o histórico cresce sem limite) e
+        // SÓ DEPOIS lê/grava o estado — nada lido antes de um await é gravado
+        var decoded: D?
+        if case .success(let data) = result {
+            decoded = await Task.detached(priority: .userInitiated) {
+                try? TatuJSON.decode(type, from: data)
+            }.value
+        }
         if let isCurrent, !isCurrent() { return } // superado: não toca no estado
         var l = self[keyPath: kp]
         l.isLoading = false
         switch result {
         case .success(let data):
-            if let decoded = try? TatuJSON.decode(type, from: data) {
+            if let decoded {
                 l.value = map(decoded)
                 l.updatedAt = clock()
                 l.actionableAt = l.updatedAt
@@ -340,7 +351,7 @@ final class TatuStore: ObservableObject {
         self[keyPath: kp] = l
     }
 
-    private func load<T: Decodable>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
+    private func load<T: Decodable & Sendable>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
                                     _ type: T.Type, _ args: [String], timeout: TimeInterval) async {
         await load(kp, type, args, timeout: timeout, map: { $0 })
     }

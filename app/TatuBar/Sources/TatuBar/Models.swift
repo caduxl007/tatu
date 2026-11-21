@@ -19,8 +19,8 @@ extension KeyedDecodingContainer {
     }
 }
 
-struct StatusSnapshotDTO: Decodable {
-    struct Disk: Decodable {
+struct StatusSnapshotDTO: Decodable, Sendable {
+    struct Disk: Decodable, Sendable {
         let mountPoint: String
         let totalBytes: Int64
         let freeBytes: Int64
@@ -41,14 +41,14 @@ struct StatusSnapshotDTO: Decodable {
     var rootDisk: Disk? { disks.first { $0.mountPoint == "/" } ?? disks.first }
 }
 
-struct CleanPlanDTO: Decodable {
-    struct Target: Decodable {
+struct CleanPlanDTO: Decodable, Sendable {
+    struct Target: Decodable, Sendable {
         let id: String
         let kind: String
         let label: String
         let path: String
     }
-    struct PlanItem: Decodable, Identifiable {
+    struct PlanItem: Decodable, Identifiable, Sendable {
         let target: Target
         let size: Int64
         let error: String?
@@ -81,8 +81,8 @@ struct CleanPlanDTO: Decodable {
     var empty: [PlanItem] { plan.filter { !$0.isProtected && $0.size == 0 } }
 }
 
-struct PurgeDTO: Decodable {
-    struct Artifact: Decodable, Identifiable {
+struct PurgeDTO: Decodable, Sendable {
+    struct Artifact: Decodable, Identifiable, Sendable {
         let project: String
         let name: String
         let path: String
@@ -132,8 +132,8 @@ struct PurgeDTO: Decodable {
     var projectCount: Int { Set(eligible.map(\.project)).count }
 }
 
-struct OrphansDTO: Decodable {
-    struct Orphan: Decodable, Identifiable {
+struct OrphansDTO: Decodable, Sendable {
+    struct Orphan: Decodable, Identifiable, Sendable {
         let path: String
         let kind: String
         let size: Int64
@@ -188,7 +188,7 @@ struct OrphansDTO: Decodable {
     private enum CodingKeys: String, CodingKey { case dryRun, orphans, freed, errors }
 }
 
-struct HistoryRecord: Decodable, Identifiable, Equatable {
+struct HistoryRecord: Decodable, Identifiable, Equatable, Sendable {
     let time: String
     let mode: String // dry-run | trash | permanent | skipped
     let action: String
@@ -201,7 +201,7 @@ struct HistoryRecord: Decodable, Identifiable, Equatable {
 }
 
 /// `history --json` é um array — ou `null` sem registros.
-struct HistoryList: Decodable {
+struct HistoryList: Decodable, Sendable {
     let records: [HistoryRecord]
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
@@ -237,14 +237,22 @@ enum TatuDate {
 // MARK: - Histórico agrupado por dia
 
 struct HistoryDay: Identifiable {
+    let start: Date
     let title: String
     let records: [HistoryRecord]
-    var id: String { title }
+    /// Início do dia, não o título: "19 de nov." se repete a cada ano.
+    var id: Date { start }
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "pt_BR")
         f.setLocalizedDateFormatFromTemplate("d MMM")
+        return f
+    }()
+    private static let dayYearFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "pt_BR")
+        f.setLocalizedDateFormatFromTemplate("d MMM y")
         return f
     }()
 
@@ -263,7 +271,8 @@ struct HistoryDay: Identifiable {
             case 0: return "Hoje"
             case 1: return "Ontem"
             default:
-                let f = dayFormatter
+                let sameYear = calendar.component(.year, from: start) == calendar.component(.year, from: now)
+                let f = sameYear ? dayFormatter : dayYearFormatter
                 f.timeZone = calendar.timeZone
                 return f.string(from: start)
             }
@@ -273,11 +282,11 @@ struct HistoryDay: Identifiable {
             if current?.start == start {
                 current?.items.append(r)
             } else {
-                if let c = current { days.append(HistoryDay(title: title(c.start), records: c.items)) }
+                if let c = current { days.append(HistoryDay(start: c.start, title: title(c.start), records: c.items)) }
                 current = (start, [r])
             }
         }
-        if let c = current { days.append(HistoryDay(title: title(c.start), records: c.items)) }
+        if let c = current { days.append(HistoryDay(start: c.start, title: title(c.start), records: c.items)) }
         return days
     }
 }

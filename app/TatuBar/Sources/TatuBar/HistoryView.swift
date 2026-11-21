@@ -6,11 +6,15 @@ struct HistoryView: View {
     @EnvironmentObject private var store: TatuStore
     let back: () -> Void
     @State private var includePreviews = false
+    /// Agrupar/ordenar/parsear datas é caro com o log grande: só refaz
+    /// quando os registros ou o filtro mudam — não a cada renderização.
+    @State private var days: [HistoryDay] = []
+    @State private var realCount = 0
+
+    private struct GroupKey: Hashable { let loadedAt: Date?; let previews: Bool }
 
     var body: some View {
         let records = store.history.value ?? []
-        let days = HistoryDay.group(records, includePreviews: includePreviews, now: store.clock())
-        let realCount = records.filter { !$0.isPreview }.count
 
         DetailScreen(title: "Histórico", subtitle: subtitle(realCount), onBack: back,
                      onRefresh: { Task { await store.loadHistory() } },
@@ -46,7 +50,7 @@ struct HistoryView: View {
                     .font(TypeScale.caption)
                 Spacer()
                 Button("Mostrar no Finder") { OpLog.reveal() }
-                    .buttonStyle(GlassButtonStyle())
+                    .buttonStyle(TatuGlassButtonStyle())
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 12)
@@ -55,6 +59,11 @@ struct HistoryView: View {
             if store.history.value == nil || store.history.updatedAt == nil {
                 await store.loadHistory()
             }
+        }
+        .task(id: GroupKey(loadedAt: store.history.updatedAt, previews: includePreviews)) {
+            let records = store.history.value ?? []
+            days = HistoryDay.group(records, includePreviews: includePreviews, now: store.clock())
+            realCount = records.filter { !$0.isPreview }.count
         }
     }
 

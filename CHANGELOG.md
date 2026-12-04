@@ -5,6 +5,8 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-04
+
 ### Changed
 - Everything is now in English: docs, ADRs, code comments, CLI messages,
   installer output and menu bar app text (ADR-029). Scripts that match
@@ -329,8 +331,6 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
   without it, targets not yet created under `/var` fell outside the
   `/private/var` prefix on macOS and were wrongly refused.
 
-
-## [0.1.0] - 2026-11-13
 
 ### Added
 - `internal/core` library: fail-closed pathguard (root allowlist),

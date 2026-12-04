@@ -1,9 +1,9 @@
 import Foundation
 
-// MARK: - Contrato JSON do CLI (snake_case → camelCase no decoder)
+// MARK: - CLI JSON contract (snake_case → camelCase in the decoder)
 //
-// Go codifica slice vazio como `null`: todo array do contrato decodifica
-// `null`/ausente como vazio, porque "nada a limpar" é o caso feliz.
+// Go encodes an empty slice as `null`: every array in the contract decodes
+// `null`/missing as empty, because "nothing to clean" is the happy path.
 
 enum TatuJSON {
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
@@ -37,7 +37,7 @@ struct StatusSnapshotDTO: Decodable, Sendable {
     }
     private enum CodingKeys: String, CodingKey { case host, disks }
 
-    /// Disco do sistema: "/" se existir, senão o primeiro.
+    /// System disk: "/" if present, otherwise the first one.
     var rootDisk: Disk? { disks.first { $0.mountPoint == "/" } ?? disks.first }
 }
 
@@ -57,10 +57,10 @@ struct CleanPlanDTO: Decodable, Sendable {
 
         var isProtected: Bool { error != nil || whitelisted == true }
 
-        /// Por que o item fica de fora, nas palavras de quem usa.
+        /// Why the item is left out, in the user's own words.
         var protectionReason: String? {
-            if whitelisted == true { return "na sua whitelist" }
-            if error != nil { return "fora das pastas que o tatu pode limpar" }
+            if whitelisted == true { return "on your whitelist" }
+            if error != nil { return "outside the folders tatu may clean" }
             return nil
         }
     }
@@ -87,7 +87,7 @@ struct PurgeDTO: Decodable, Sendable {
         let name: String
         let path: String
         let size: Int64
-        let idle: Int64 // time.Duration em nanossegundos
+        let idle: Int64 // time.Duration in nanoseconds
         let eligible: Bool
         let reason: String?
         var id: String { path }
@@ -96,20 +96,20 @@ struct PurgeDTO: Decodable, Sendable {
         var projectName: String { (project as NSString).lastPathComponent }
         var projectParent: String { (project as NSString).deletingLastPathComponent }
 
-        /// Motivo de proteção (ADR-011/017) traduzido.
+        /// Protection reason (ADR-011/017), translated.
         var friendlyReason: String {
-            guard let reason else { return "fica de fora" }
+            guard let reason else { return "left out" }
             let map: [(String, String)] = [
-                ("active", "em uso recente"),
-                ("contains .git", "tem repositório git próprio"),
-                ("contains files tracked by git", "versionado no git do projeto"),
-                ("contains untracked files", "arquivo novo não commitado"),
-                ("no project file", "sem arquivo de projeto ao lado"),
-                ("git tracking unverifiable", "git não pôde confirmar"),
-                ("contains deployment key", "contém chave de deploy"),
-                ("contains key material", "contém chave"),
-                ("age unverifiable (unreadable", "subpasta ilegível — idade não verificável"),
-                ("age unverifiable", "idade não verificável"),
+                ("active", "recently used"),
+                ("contains .git", "has its own git repository"),
+                ("contains files tracked by git", "tracked in the project's git"),
+                ("contains untracked files", "new uncommitted file"),
+                ("no project file", "no project file alongside"),
+                ("git tracking unverifiable", "git could not confirm"),
+                ("contains deployment key", "contains a deploy key"),
+                ("contains key material", "contains a key"),
+                ("age unverifiable (unreadable", "unreadable subfolder — age cannot be verified"),
+                ("age unverifiable", "age cannot be verified"),
             ]
             return map.first { reason.hasPrefix($0.0) }?.1 ?? reason
         }
@@ -147,16 +147,16 @@ struct OrphansDTO: Decodable, Sendable {
             return name
         }
 
-        /// Rótulo pela PASTA onde está (o `kind` do CLI agrupa WebKit e
-        /// Containers como "container").
+        /// Label by the FOLDER it lives in (the CLI's `kind` groups WebKit and
+        /// Containers as "container").
         var locationLabel: String {
             switch ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent {
-            case "Preferences": return "Preferências"
+            case "Preferences": return "Preferences"
             case "Containers": return "Container"
-            case "WebKit": return "Dados web"
+            case "WebKit": return "Web data"
             case "Caches": return "Cache"
-            case "Application Support": return "Dados"
-            case "Saved Application State": return "Estado salvo"
+            case "Application Support": return "Data"
+            case "Saved Application State": return "Saved state"
             case "Logs": return "Logs"
             default: return kindLabel
             }
@@ -164,10 +164,10 @@ struct OrphansDTO: Decodable, Sendable {
 
         var kindLabel: String {
             switch kind {
-            case "preference": return "Preferências"
+            case "preference": return "Preferences"
             case "container": return "Container"
             case "cache": return "Cache"
-            case "data": return "Dados"
+            case "data": return "Data"
             case "log": return "Logs"
             default: return kind.capitalized
             }
@@ -200,7 +200,7 @@ struct HistoryRecord: Decodable, Identifiable, Equatable, Sendable {
     var isPreview: Bool { mode == "dry-run" }
 }
 
-/// `history --json` é um array — ou `null` sem registros.
+/// `history --json` is an array — or `null` when there are no records.
 struct HistoryList: Decodable, Sendable {
     let records: [HistoryRecord]
     init(from decoder: Decoder) throws {
@@ -209,7 +209,7 @@ struct HistoryList: Decodable, Sendable {
     }
 }
 
-// MARK: - Datas do Go (RFC 3339 com 0…9 dígitos de fração)
+// MARK: - Go dates (RFC 3339 with 0…9 fractional digits)
 
 enum TatuDate {
     private static let withFraction: ISO8601DateFormatter = {
@@ -223,7 +223,7 @@ enum TatuDate {
         return f
     }()
 
-    /// Normaliza a fração para 3 dígitos (o formatter não aceita 6 ou 9).
+    /// Normalizes the fraction to 3 digits (the formatter doesn't accept 6 or 9).
     static func parse(_ s: String) -> Date? {
         guard let dot = s.firstIndex(of: ".") else { return plain.date(from: s) }
         var end = s.index(after: dot)
@@ -234,24 +234,24 @@ enum TatuDate {
     }
 }
 
-// MARK: - Histórico agrupado por dia
+// MARK: - History grouped by day
 
 struct HistoryDay: Identifiable {
     let start: Date
     let title: String
     let records: [HistoryRecord]
-    /// Início do dia, não o título: "19 de nov." se repete a cada ano.
+    /// Start of the day, not the title: "Nov 19" repeats every year.
     var id: Date { start }
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "pt_BR")
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("d MMM")
         return f
     }()
     private static let dayYearFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "pt_BR")
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("d MMM y")
         return f
     }()
@@ -268,8 +268,8 @@ struct HistoryDay: Identifiable {
         let today = calendar.startOfDay(for: now)
         func title(_ start: Date) -> String {
             switch calendar.dateComponents([.day], from: start, to: today).day ?? 0 {
-            case 0: return "Hoje"
-            case 1: return "Ontem"
+            case 0: return "Today"
+            case 1: return "Yesterday"
             default:
                 let sameYear = calendar.component(.year, from: start) == calendar.component(.year, from: now)
                 let f = sameYear ? dayFormatter : dayYearFormatter

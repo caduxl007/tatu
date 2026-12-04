@@ -1,21 +1,21 @@
 import SwiftUI
 
-/// Paleta tirada do mascote pixel art (ui/mascot.go / TatuIcon): o casco,
-/// as placas e a cauda. Texto usa as cores semânticas do sistema para
-/// acompanhar claro/escuro sobre o vidro; a paleta é só acento.
+/// Palette taken from the pixel-art mascot (ui/mascot.go / TatuIcon): the shell,
+/// the plates and the tail. Text uses the system's semantic colors so it
+/// follows light/dark over the glass; the palette is accent only.
 enum Tone {
-    /// Casco (C). Espaço usado; ações PERMANENTES.
+    /// Shell (C). Used space; PERMANENT actions.
     static let shell = Color(red: 204 / 255, green: 102 / 255, blue: 62 / 255)
-    /// Placas (A). O que pode voltar com segurança.
+    /// Plates (A). What can safely come back.
     static let plate = Color(red: 236 / 255, green: 183 / 255, blue: 115 / 255)
-    /// Couro (B).
+    /// Leather (B).
     static let clay = Color(red: 201 / 255, green: 145 / 255, blue: 89 / 255)
-    /// Cauda (D). Ações REVERSÍVEIS (Lixeira).
+    /// Tail (D). REVERSIBLE actions (Trash).
     static let slate = Color(red: 83 / 255, green: 100 / 255, blue: 120 / 255)
 }
 
-/// Escala tipográfica: Rounded para números e títulos (conversa com o
-/// pixel art), Text no corpo, Mono só para caminhos de arquivo de verdade.
+/// Type scale: Rounded for numbers and titles (echoes the pixel art),
+/// Text for body copy, Mono only for real file paths.
 enum TypeScale {
     static let display = Font.system(size: 30, weight: .semibold, design: .rounded)
     static let displayUnit = Font.system(size: 15, weight: .semibold, design: .rounded)
@@ -36,7 +36,7 @@ enum Metrics {
     static let groupRadius: CGFloat = 14
 }
 
-/// Movimento: curto e amortecido; nada pisca. Reduce Motion vira opacidade.
+/// Motion: short and damped; nothing flashes. Reduce Motion becomes opacity.
 enum Motion {
     static let nav = Animation.spring(response: 0.34, dampingFraction: 0.86)
     static let morph = Animation.spring(response: 0.32, dampingFraction: 0.8)

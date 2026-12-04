@@ -1,8 +1,8 @@
 import XCTest
 @testable import TatuBar
 
-/// O app depende do JSON do CLI (CLAUDE.md: "--json output paths must stay
-/// stable"). As fixtures são saídas REAIS do binário, anonimizadas.
+/// The app depends on the CLI's JSON (CLAUDE.md: "--json output paths must stay
+/// stable"). The fixtures are REAL binary output, anonymized.
 func fixture(_ name: String) throws -> Data {
     let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
     return try Data(contentsOf: url)
@@ -16,7 +16,7 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(plan.active.map(\.target.id), ["yarn-cache", "user-cache"])
         XCTAssertEqual(plan.active.first?.target.path, "~/Library/Caches/Yarn")
         XCTAssertEqual(Set(plan.protected.map(\.target.id)), ["arc-cache", "evil"])
-        XCTAssertEqual(plan.protected.first { $0.target.id == "arc-cache" }?.protectionReason, "na sua whitelist")
+        XCTAssertEqual(plan.protected.first { $0.target.id == "arc-cache" }?.protectionReason, "on your whitelist")
         XCTAssertEqual(plan.empty.map(\.target.id), ["npm-cache"])
     }
 
@@ -27,7 +27,7 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(p.eligibleTotal, p.eligible.reduce(0) { $0 + $1.size })
         XCTAssertEqual(p.eligible[0].idleDays, 16) // 1383249786641382 ns
         XCTAssertEqual(p.eligible[0].projectName, "web")
-        XCTAssertEqual(p.excluded[0].friendlyReason, "em uso recente")
+        XCTAssertEqual(p.excluded[0].friendlyReason, "recently used")
     }
 
     func testOrphansDecode() throws {
@@ -47,7 +47,7 @@ final class ContractTests: XCTestCase {
     func testHistoryDecodesGoTimestamps() throws {
         let h = try TatuJSON.decode([HistoryRecord].self, from: fixture("history"))
         XCTAssertEqual(h.count, 4)
-        // Go emite nanossegundos ("…30.768646-03:00"), fração curta e nenhuma
+        // Go emits nanoseconds ("…30.768646-03:00"), a short fraction, or none
         for r in h { XCTAssertNotNil(r.date, r.time) }
     }
 }
@@ -56,21 +56,21 @@ final class FormattingTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testRelative() {
-        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-20), now: now), "agora")
-        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-120), now: now), "há 2 min")
-        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-3 * 3600), now: now), "há 3 h")
-        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-2 * 86400), now: now), "há 2 dias")
-        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-86400), now: now), "há 1 dia")
+        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-20), now: now), "just now")
+        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-120), now: now), "2 min ago")
+        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-3 * 3600), now: now), "3 h ago")
+        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-2 * 86400), now: now), "2 days ago")
+        XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-86400), now: now), "1 day ago")
     }
 
     func testIdle() {
-        XCTAssertEqual(Fmt.idle(days: 1), "parado há 1 dia")
-        XCTAssertEqual(Fmt.idle(days: 16), "parado há 16 dias")
+        XCTAssertEqual(Fmt.idle(days: 1), "idle for 1 day")
+        XCTAssertEqual(Fmt.idle(days: 16), "idle for 16 days")
     }
 
     func testCountNouns() {
-        XCTAssertEqual(Fmt.count(1, "local", "locais"), "1 local")
-        XCTAssertEqual(Fmt.count(11, "local", "locais"), "11 locais")
+        XCTAssertEqual(Fmt.count(1, "location", "locations"), "1 location")
+        XCTAssertEqual(Fmt.count(11, "location", "locations"), "11 locations")
     }
 }
 
@@ -82,16 +82,16 @@ final class HistoryTests: XCTestCase {
         let now = try XCTUnwrap(TatuDate.parse("2026-11-19T21:00:00-03:00"))
 
         let real = HistoryDay.group(recs, includePreviews: false, now: now, calendar: cal)
-        XCTAssertEqual(real.map(\.title), ["Ontem"])
-        XCTAssertEqual(real[0].records.map(\.mode), ["skipped", "permanent"]) // mais novo primeiro
+        XCTAssertEqual(real.map(\.title), ["Yesterday"])
+        XCTAssertEqual(real[0].records.map(\.mode), ["skipped", "permanent"]) // newest first
 
         let all = HistoryDay.group(recs, includePreviews: true, now: now, calendar: cal)
-        XCTAssertEqual(all.map(\.title), ["Hoje", "Ontem"])
+        XCTAssertEqual(all.map(\.title), ["Today", "Yesterday"])
     }
 }
 
-/// Go codifica slice vazio como `null` ("orphans": null sem órfãos,
-/// history vazio = null). O app não pode quebrar no caso feliz de "nada".
+/// Go encodes an empty slice as `null` ("orphans": null with no orphans,
+/// empty history = null). The app must not break on the happy path of "nothing".
 final class NullArrayTests: XCTestCase {
     func testNullArraysDecodeAsEmpty() throws {
         let o = try TatuJSON.decode(OrphansDTO.self, from: Data(#"{"dry_run":true,"orphans":null,"freed":0}"#.utf8))
@@ -112,21 +112,21 @@ final class BytesPartsTests: XCTestCase {
     }
 }
 
-/// Resumo legível: 1 casa abaixo de 100, inteiro acima; vírgula pt-BR;
-/// base 1000 como o Finder.
+/// Readable summary: 1 decimal place below 100, whole number above; en-US
+/// decimal point; base 1000 like Finder.
 final class BytesFormatTests: XCTestCase {
     func testHumanPrecision() {
         XCTAssertEqual(Fmt.bytes(107_520_000_000), "108 GB")
         XCTAssertEqual(Fmt.bytes(494_380_000_000), "494 GB")
-        XCTAssertEqual(Fmt.bytes(14_604_662_887), "14,6 GB")
-        XCTAssertEqual(Fmt.bytes(9_816_298_636), "9,8 GB")
+        XCTAssertEqual(Fmt.bytes(14_604_662_887), "14.6 GB")
+        XCTAssertEqual(Fmt.bytes(9_816_298_636), "9.8 GB")
         XCTAssertEqual(Fmt.bytes(1_000_000_000), "1 GB")
         XCTAssertEqual(Fmt.bytes(285_000_000), "285 MB")
         XCTAssertEqual(Fmt.bytes(12_345), "12 KB")
         XCTAssertEqual(Fmt.bytes(82), "82 B")
         XCTAssertEqual(Fmt.bytes(0), "0 KB")
-        XCTAssertEqual(Fmt.bytes(2_100_000_000_000), "2,1 TB")
-        XCTAssertEqual(Fmt.bytesParts(14_604_662_887).value, "14,6")
+        XCTAssertEqual(Fmt.bytes(2_100_000_000_000), "2.1 TB")
+        XCTAssertEqual(Fmt.bytesParts(14_604_662_887).value, "14.6")
     }
 }
 
@@ -139,13 +139,13 @@ final class OrphanLabelTests: XCTestCase {
           {"path":"/Users/t/Library/Preferences/com.e.f.plist","kind":"preference","size":3}]}
         """#.utf8))
         let byID = Dictionary(uniqueKeysWithValues: o.orphans.map { ($0.bundleID, $0.locationLabel) })
-        XCTAssertEqual(byID, ["com.a.b": "Dados web", "com.c.d": "Container", "com.e.f": "Preferências"])
+        XCTAssertEqual(byID, ["com.a.b": "Web data", "com.c.d": "Container", "com.e.f": "Preferences"])
     }
 }
 
 final class HistoryDayIdentityTests: XCTestCase {
-    /// O ID era o título ("19 de nov."): o mesmo dia em anos diferentes
-    /// colidia no ForEach (linhas trocadas/somem na lista).
+    /// The ID was the title ("Nov 19"): the same day in different years
+    /// collided in the ForEach (rows swapped/vanished in the list).
     func testSameDayInDifferentYearsHasDistinctIDs() throws {
         let recs = try TatuJSON.decode([HistoryRecord].self, from: Data(#"""
         [{"time":"2025-11-19T10:00:00-03:00","mode":"permanent","action":"removed","path":"/a","bytes":1},

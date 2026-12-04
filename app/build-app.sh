@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Monta TatuBar.app a partir do build SPM: binário + Info.plist (LSUIElement,
-# sem Dock) + assinatura ad-hoc. Distribuição real exige Developer ID +
-# notarização — ver app/README.md.
+# Assembles TatuBar.app from the SPM build: binary + Info.plist (LSUIElement,
+# no Dock icon) + ad-hoc signature. Real distribution requires a Developer ID +
+# notarization — see app/README.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/TatuBar"
@@ -29,8 +29,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
-codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "⚠  codesign ad-hoc indisponível — app sem assinatura"
+codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "⚠  ad-hoc codesign unavailable — app is unsigned"
 
 say() { printf '%s\n' "$*"; }
 say "→ $(cd "$APP" && pwd)"
-say "  abra com: open app/TatuBar.app   (encerre pelo menu → Sair)"
+say "  open with: open app/TatuBar.app   (quit from the menu → Quit tatu)"

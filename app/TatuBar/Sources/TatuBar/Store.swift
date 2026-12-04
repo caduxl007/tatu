@@ -1,27 +1,27 @@
 import Foundation
 
-/// As três superfícies que o app sabe prever e executar.
+/// The three surfaces the app knows how to preview and execute.
 enum Section: String, CaseIterable, Identifiable {
     case caches, projects, orphans
     var id: String { rawValue }
 }
 
-/// Idade mínima do purge (`--older-than`).
+/// Minimum purge age (`--older-than`).
 enum PurgeAge: String, CaseIterable, Identifiable {
     case week = "7d", month = "30d", quarter = "90d"
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .week: return "7 dias"
-        case .month: return "30 dias"
-        case .quarter: return "90 dias"
+        case .week: return "7 days"
+        case .month: return "30 days"
+        case .quarter: return "90 days"
         }
     }
 }
 
-/// Última prévia de cada seção em disco (JSON cru do CLI + mtime). Só
-/// serve para pintar a UI na hora ao abrir o app: chega VELHA, então
-/// reescaneia e não autoriza ação (ADR-018). Corrompido = ignorado.
+/// Last preview of each section on disk (raw CLI JSON + mtime). It only
+/// serves to paint the UI right away when the app opens: it arrives STALE, so
+/// it rescans and authorizes no action (ADR-018). Corrupted = ignored.
 struct PreviewCache: Sendable {
     let dir: URL
 
@@ -30,8 +30,8 @@ struct PreviewCache: Sendable {
         return PreviewCache(dir: base.appendingPathComponent("TatuBar/previews", isDirectory: true))
     }
 
-    /// Um arquivo por (seção, argumentos): a prévia de Projetos com 90 dias
-    /// nunca reaparece sob 7 dias.
+    /// One file per (section, arguments): the Projects preview for 90 days
+    /// never reappears under 7 days.
     func fileURL(_ s: Section, args: [String]) -> URL {
         let key = args.joined(separator: "_").filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
         return dir.appendingPathComponent("\(s.rawValue)-\(key).json")
@@ -54,10 +54,10 @@ struct PreviewCache: Sendable {
     }
 }
 
-/// Valor carregado do CLI + estado. `updatedAt` = quando foi MEDIDO (só
-/// exibição; pode vir do disco). `actionableAt` = medido NESTA execução do
-/// app — a única coisa que autoriza ação (ADR-018/022). `args` = os
-/// argumentos que produziram o valor: a ação exige que batam com os atuais.
+/// Value loaded from the CLI + state. `updatedAt` = when it was MEASURED (display
+/// only; may come from disk). `actionableAt` = measured IN THIS run of the
+/// app — the only thing that authorizes an action (ADR-018/022). `args` = the
+/// arguments that produced the value: the action requires them to match the current ones.
 struct Loadable<T> {
     var value: T?
     var updatedAt: Date?
@@ -79,10 +79,10 @@ enum Outcome: Equatable {
     }
 }
 
-/// Estado do app. Prévias são caras (walk de disco): ficam em cache e só
-/// são refeitas quando velhas ou a pedido. Ações só com prévia FRESCA
-/// (ADR-018): o CLI re-descobre na hora de agir, e o que o usuário
-/// confirmou precisa ser o que ele acabou de ver.
+/// App state. Previews are expensive (disk walk): they stay cached and are
+/// only redone when stale or on request. Actions only with a FRESH preview
+/// (ADR-018): the CLI rediscovers at action time, and what the user
+/// confirmed must be what they just saw.
 @MainActor
 final class TatuStore: ObservableObject {
     static let staleAfter: TimeInterval = 10 * 60
@@ -110,8 +110,8 @@ final class TatuStore: ObservableObject {
         restore(\.orphans, .orphans, OrphansDTO.self)
     }
 
-    /// Prévia do disco: pinta a UI na hora, nunca autoriza (actionableAt
-    /// fica nil) e é da idade/argumentos atuais ou não aparece.
+    /// Preview from disk: paints the UI right away, never authorizes (actionableAt
+    /// stays nil) and is for the current age/arguments or it doesn't appear.
     private func restore<T: Decodable>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
                                        _ s: Section, _ type: T.Type) {
         let args = previewArgs(s)
@@ -120,9 +120,9 @@ final class TatuStore: ObservableObject {
         self[keyPath: kp] = Loadable(value: value, updatedAt: date, args: args)
     }
 
-    // MARK: Leitura
+    // MARK: Reading
 
-    /// Ao abrir o popover: disco sempre (barato), prévias só se velhas.
+    /// When the popover opens: disk always (cheap), previews only if stale.
     func refreshStale() async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.loadStatus() }
@@ -140,13 +140,13 @@ final class TatuStore: ObservableObject {
     }
 
     func refresh(_ s: Section) async {
-        // durante a ação da seção a prévia mediria o meio da operação; a
-        // ação já re-mede ao terminar
+        // during the section's action the preview would measure the middle of the
+        // operation; the action already re-measures when it finishes
         if case .running(s) = outcome { return }
         let args = previewArgs(s)
         let save: (Data) -> Void = { [cache, clock] data in cache?.save(s, args: args, data, at: clock()) }
-        // resultado de argumentos que já não são os atuais (idade trocada
-        // no meio) é descartado sem tocar no estado
+        // a result for arguments that are no longer the current ones (age changed
+        // midway) is discarded without touching the state
         let current: () -> Bool = { [unowned self] in self.previewArgs(s) == args }
         switch s {
         case .caches: await load(\.caches, CleanPlanDTO.self, args, timeout: 600, map: { $0 }, onData: save, isCurrent: current)
@@ -166,12 +166,12 @@ final class TatuStore: ObservableObject {
     func setPurgeAge(_ age: PurgeAge) async {
         guard age != purgeAge else { return }
         purgeAge = age
-        projects = Loadable() // a prévia antiga era de outra idade: não vale
+        projects = Loadable() // the old preview was for another age: it doesn't count
         await refresh(.projects)
     }
 
-    /// Re-medir? Sem medição nesta execução (nada ou só disco) = sim.
-    /// Data no futuro (relógio voltou, cache de backup) também.
+    /// Re-measure? No measurement in this run (nothing, or disk only) = yes.
+    /// A date in the future (clock went back, restored backup cache) too.
     func isStale(_ s: Section) -> Bool {
         guard let at = actionableAt(s) else { return true }
         let age = clock().timeIntervalSince(at)
@@ -220,7 +220,7 @@ final class TatuStore: ObservableObject {
         }
     }
 
-    /// Bytes que a ação da seção liberaria segundo a prévia.
+    /// Bytes the section's action would free according to the preview.
     func amount(_ s: Section) -> Int64? {
         switch s {
         case .caches: return caches.value?.totalFreed
@@ -237,10 +237,10 @@ final class TatuStore: ObservableObject {
         status.isLoading || Section.allCases.contains(where: isLoading)
     }
 
-    // MARK: Ação
+    // MARK: Action
 
-    /// Prévia existe, sem erro, não está recarregando, tem algo e tem
-    /// menos de `actionMaxAge`.
+    /// A preview exists, has no error, is not reloading, has something in it and is
+    /// younger than `actionMaxAge`.
     func canAct(_ s: Section) -> Bool {
         if case .running = outcome { return false }
         guard error(s) == nil, !isLoading(s), previewIsFresh(s),
@@ -248,8 +248,8 @@ final class TatuStore: ObservableObject {
         return true
     }
 
-    /// Medida NESTA execução, há menos de `actionMaxAge` (nunca no futuro),
-    /// com os argumentos atuais.
+    /// Measured IN THIS run, less than `actionMaxAge` ago (never in the future),
+    /// with the current arguments.
     func previewIsFresh(_ s: Section) -> Bool {
         guard let at = actionableAt(s), previewArgsMatch(s) else { return false }
         let age = clock().timeIntervalSince(at)
@@ -259,7 +259,7 @@ final class TatuStore: ObservableObject {
     func perform(_ s: Section) async {
         if case .running = outcome { return }
         guard canAct(s) else {
-            outcome = .failed(s, "Atualize a prévia antes de agir — a confirmação vale só para o que você acabou de ver.")
+            outcome = .failed(s, "Refresh the preview before acting — the confirmation only covers what you just saw.")
             return
         }
         outcome = .running(s)
@@ -270,7 +270,7 @@ final class TatuStore: ObservableObject {
         case .failure(let e):
             outcome = .failed(s, e.message)
         }
-        history.updatedAt = nil // novo registro no oplog
+        history.updatedAt = nil // new oplog record
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.refresh(s) }
             group.addTask { await self.loadStatus() }
@@ -279,7 +279,7 @@ final class TatuStore: ObservableObject {
 
     func clearOutcome() { outcome = nil }
 
-    // MARK: Argumentos (contrato com o CLI)
+    // MARK: Arguments (contract with the CLI)
 
     func previewArgs(_ s: Section) -> [String] {
         switch s {
@@ -301,19 +301,19 @@ final class TatuStore: ObservableObject {
         switch s {
         case .caches:
             let freed = (try? TatuJSON.decode(CleanPlanDTO.self, from: data))?.totalFreed ?? 0
-            return "\(Fmt.bytes(freed)) liberados"
+            return "\(Fmt.bytes(freed)) freed"
         case .projects:
             let freed = (try? TatuJSON.decode(PurgeDTO.self, from: data))?.total ?? 0
-            return "\(Fmt.bytes(freed)) liberados"
+            return "\(Fmt.bytes(freed)) freed"
         case .orphans:
             let o = try? TatuJSON.decode(OrphansDTO.self, from: data)
-            let base = "\(Fmt.bytes(o?.freed ?? 0)) na Lixeira"
+            let base = "\(Fmt.bytes(o?.freed ?? 0)) in the Trash"
             guard let errs = o?.errors.count, errs > 0 else { return base }
-            return base + " · " + Fmt.count(errs, "item ficou", "itens ficaram")
+            return base + " · " + Fmt.count(errs, "item left behind", "items left behind")
         }
     }
 
-    // MARK: Carga genérica
+    // MARK: Generic loading
 
     private func load<D: Decodable & Sendable, T>(_ kp: ReferenceWritableKeyPath<TatuStore, Loadable<T>>,
                                        _ type: D.Type, _ args: [String], timeout: TimeInterval,
@@ -322,15 +322,15 @@ final class TatuStore: ObservableObject {
         guard !self[keyPath: kp].isLoading else { return }
         self[keyPath: kp].isLoading = true
         let result = await runner.run(args, timeout: timeout)
-        // decodifica fora da main thread (o histórico cresce sem limite) e
-        // SÓ DEPOIS lê/grava o estado — nada lido antes de um await é gravado
+        // decode off the main thread (the history grows without bound) and
+        // ONLY THEN read/write the state — nothing read before an await is written back
         var decoded: D?
         if case .success(let data) = result {
             decoded = await Task.detached(priority: .userInitiated) {
                 try? TatuJSON.decode(type, from: data)
             }.value
         }
-        if let isCurrent, !isCurrent() { return } // superado: não toca no estado
+        if let isCurrent, !isCurrent() { return } // superseded: don't touch the state
         var l = self[keyPath: kp]
         l.isLoading = false
         switch result {

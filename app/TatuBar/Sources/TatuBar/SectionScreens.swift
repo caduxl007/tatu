@@ -1,7 +1,7 @@
 import SwiftUI
 
-// MARK: - Texto e cor por seção (o vocabulário não muda no fluxo:
-// "Limpar 30 GB" → confirmar "Limpar" → "30 GB liberados")
+// MARK: - Copy and color per section (the vocabulary stays the same through the flow:
+// "Clean 30 GB" → confirm "Clean" → "30 GB freed")
 
 struct SectionCopy {
     let title: String
@@ -14,31 +14,31 @@ struct SectionCopy {
     static func of(_ s: Section) -> SectionCopy {
         switch s {
         case .caches:
-            return SectionCopy(title: "Caches", verb: "Limpar", running: "Limpando…",
-                               consequence: "Apaga para sempre",
-                               detail: "Os apps recriam esses caches", tint: Tone.shell)
+            return SectionCopy(title: "Caches", verb: "Clean", running: "Cleaning…",
+                               consequence: "Deletes permanently",
+                               detail: "Apps recreate these caches", tint: Tone.shell)
         case .projects:
-            return SectionCopy(title: "Projetos", verb: "Apagar", running: "Apagando…",
-                               consequence: "Apaga para sempre",
-                               detail: "Recrie com install ou build", tint: Tone.shell)
+            return SectionCopy(title: "Projects", verb: "Delete", running: "Deleting…",
+                               consequence: "Deletes permanently",
+                               detail: "Rebuild with install or build", tint: Tone.shell)
         case .orphans:
-            return SectionCopy(title: "Apps removidos", verb: "Mover", running: "Movendo…",
-                               consequence: "Vai para a Lixeira",
-                               detail: "Dá para recuperar de lá", tint: Tone.slate)
+            return SectionCopy(title: "Removed apps", verb: "Move", running: "Moving…",
+                               consequence: "Goes to the Trash",
+                               detail: "You can restore it from there", tint: Tone.slate)
         }
     }
 }
 
 extension TatuStore {
-    /// Máquina de estados da barra de ação (ADR-018: só confirma prévia fresca).
+    /// Action bar state machine (ADR-018: only confirms a fresh preview).
     func actionBar(_ s: Section, itemCount: Int) -> (model: ActionBarModel, confirms: Bool) {
         let copy = SectionCopy.of(s)
         let confirmTitle: String
         let confirmDetail: String
         switch s {
-        case .caches: (confirmTitle, confirmDetail) = ("Confirma a limpeza?", "Não passa pela Lixeira")
-        case .projects: (confirmTitle, confirmDetail) = ("Confirma apagar?", "Não passa pela Lixeira")
-        case .orphans: (confirmTitle, confirmDetail) = ("Mover \(Fmt.count(itemCount, "item", "itens"))?", "Vão para a Lixeira")
+        case .caches: (confirmTitle, confirmDetail) = ("Confirm cleanup?", "Skips the Trash")
+        case .projects: (confirmTitle, confirmDetail) = ("Confirm deletion?", "Skips the Trash")
+        case .orphans: (confirmTitle, confirmDetail) = ("Move \(Fmt.count(itemCount, "item", "items"))?", "They go to the Trash")
         }
         var m = ActionBarModel(caption: copy.consequence, detail: copy.detail, primary: "",
                                primaryTint: nil, primaryEnabled: false, busy: false,
@@ -47,11 +47,11 @@ extension TatuStore {
 
         if case .done(s, let msg) = outcome {
             m.caption = msg
-            m.detail = "Registrado no histórico"
+            m.detail = "Logged in the history"
             m.success = true
         } else if case .failed(s, let msg) = outcome {
-            m.caption = "Não concluiu: \(msg)"
-            m.detail = "Veja o histórico para o que foi feito"
+            m.caption = "Did not finish: \(msg)"
+            m.detail = "Check the history for what was done"
         }
 
         if case .running(s) = outcome {
@@ -61,27 +61,27 @@ extension TatuStore {
             return (m, false)
         }
         if isLoading(s) && amount(s) == nil {
-            m.primary = "Medindo…"
+            m.primary = "Measuring…"
             m.busy = true
             return (m, false)
         }
         if error(s) != nil {
-            m.primary = "Tentar de novo"
+            m.primary = "Try again"
             m.primaryEnabled = true
             return (m, false)
         }
         guard let amount = amount(s) else { return (m, false) }
         if amount == 0 {
-            m.primary = "Nada a \(copy.verb.lowercased())"
+            m.primary = "Nothing to \(copy.verb.lowercased())"
             return (m, false)
         }
         if !previewIsFresh(s) {
-            m.primary = "Atualizar prévia"
+            m.primary = "Refresh preview"
             m.primaryEnabled = !isLoading(s)
             m.busy = isLoading(s)
             if !m.success {
-                m.caption = "Prévia " + (updatedAt(s).map { Fmt.relative($0, now: clock()) } ?? "antiga")
-                m.detail = "Atualize para ver o estado de agora"
+                m.caption = "Preview " + (updatedAt(s).map { Fmt.relative($0, now: clock()) } ?? "outdated")
+                m.detail = "Refresh to see the current state"
             }
             return (m, false)
         }
@@ -92,7 +92,7 @@ extension TatuStore {
     }
 }
 
-/// Estrutura comum: cabeçalho, conteúdo (ou erro), barra de ação.
+/// Common structure: header, content (or error), action bar.
 struct SectionScreen<Content: View>: View {
     let section: Section
     let subtitle: String
@@ -112,8 +112,8 @@ struct SectionScreen<Content: View>: View {
                 content()
             }
         } bar: {
-            // reavalia periodicamente: a prévia vence aos 5 min sem interação
-            // e o botão precisa virar "Atualizar prévia" sozinho
+            // re-evaluates periodically: the preview expires after 5 min without interaction
+            // and the button has to turn into "Refresh preview" by itself
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 let bar = store.actionBar(section, itemCount: itemCount)
                 ActionBar(model: bar.model,
@@ -138,8 +138,8 @@ struct CachesView: View {
         SectionScreen(section: .caches, subtitle: subtitle(plan), itemCount: plan?.active.count ?? 0, back: back) {
             if let plan {
                 if plan.active.isEmpty {
-                    EmptyNote(symbol: "checkmark.seal", title: "Caches em dia",
-                              detail: "Nenhum cache conhecido com conteúdo agora.")
+                    EmptyNote(symbol: "checkmark.seal", title: "Caches all clear",
+                              detail: "No known cache has content right now.")
                 } else {
                     list(plan)
                 }
@@ -150,8 +150,8 @@ struct CachesView: View {
     }
 
     private func subtitle(_ plan: CleanPlanDTO?) -> String {
-        guard let plan else { return "Medindo…" }
-        return "\(Fmt.bytes(plan.totalFreed)) em \(Fmt.count(plan.active.count, "local", "locais"))"
+        guard let plan else { return "Measuring…" }
+        return "\(Fmt.bytes(plan.totalFreed)) in \(Fmt.count(plan.active.count, "location", "locations"))"
     }
 
     @ViewBuilder
@@ -186,7 +186,7 @@ struct CachesView: View {
             }
         }
         if !plan.protected.isEmpty {
-            GroupHeader(title: "Ficam de fora")
+            GroupHeader(title: "Left out")
             ContentGroup {
                 ForEach(Array(plan.protected.enumerated()), id: \.element.id) { i, item in
                     if i > 0 { InsetDivider(leading: 36) }
@@ -195,7 +195,7 @@ struct CachesView: View {
             }
         }
         if !plan.empty.isEmpty {
-            Text("Vazios: " + plan.empty.map(\.target.label).joined(separator: ", "))
+            Text("Empty: " + plan.empty.map(\.target.label).joined(separator: ", "))
                 .font(TypeScale.caption)
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 4)
@@ -248,11 +248,11 @@ struct LoadingRows: View {
                 .padding(10)
             }
         }
-        .accessibilityLabel("Medindo")
+        .accessibilityLabel("Measuring")
     }
 }
 
-// MARK: - Projetos
+// MARK: - Projects
 
 struct ProjectsView: View {
     @EnvironmentObject private var store: TatuStore
@@ -265,8 +265,8 @@ struct ProjectsView: View {
             ageControl
             if let p {
                 if p.eligible.isEmpty {
-                    EmptyNote(symbol: "leaf", title: "Nada parado há mais de \(store.purgeAge.label)",
-                              detail: "Projetos ativos ficam de fora. Escolha um prazo menor para ver mais.")
+                    EmptyNote(symbol: "leaf", title: "Nothing idle for more than \(store.purgeAge.label)",
+                              detail: "Active projects are left out. Pick a shorter period to see more.")
                 } else {
                     list(p)
                 }
@@ -278,14 +278,14 @@ struct ProjectsView: View {
     }
 
     private func subtitle(_ p: PurgeDTO?) -> String {
-        guard let p else { return "Medindo…" }
-        return "\(Fmt.bytes(p.eligibleTotal)) em \(Fmt.count(p.eligible.count, "artifact", "artifacts")) · \(Fmt.count(p.projectCount, "projeto", "projetos"))"
+        guard let p else { return "Measuring…" }
+        return "\(Fmt.bytes(p.eligibleTotal)) in \(Fmt.count(p.eligible.count, "artifact", "artifacts")) · \(Fmt.count(p.projectCount, "project", "projects"))"
     }
 
     private var ageControl: some View {
         HStack(spacing: 8) {
-            Text("Parados há mais de").font(TypeScale.body).foregroundStyle(.secondary)
-            Picker("Idade mínima", selection: Binding(
+            Text("Idle for more than").font(TypeScale.body).foregroundStyle(.secondary)
+            Picker("Minimum age", selection: Binding(
                 get: { store.purgeAge },
                 set: { age in Task { await store.setPurgeAge(age) } })) {
                 ForEach(PurgeAge.allCases) { Text($0.label).tag($0) }
@@ -341,7 +341,7 @@ struct ProjectsView: View {
                 }
                 .padding(.top, 6)
             } label: {
-                Text("Ficam de fora (\(p.excluded.count))")
+                Text("Left out (\(p.excluded.count))")
                     .font(TypeScale.captionStrong)
                     .foregroundStyle(.secondary)
             }
@@ -351,7 +351,7 @@ struct ProjectsView: View {
     }
 }
 
-// MARK: - Apps removidos
+// MARK: - Removed apps
 
 struct OrphansView: View {
     @EnvironmentObject private var store: TatuStore
@@ -360,7 +360,7 @@ struct OrphansView: View {
     var body: some View {
         let o = store.orphans.value
         SectionScreen(section: .orphans, subtitle: subtitle(o), itemCount: o?.orphans.count ?? 0, back: back) {
-            Text("Arquivos de apps que não estão mais instalados, achados pelo bundle ID exato. Nada de apps da Apple.")
+            Text("Files from apps that are no longer installed, found by exact bundle ID. Apple apps are never included.")
                 .font(TypeScale.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -368,8 +368,8 @@ struct OrphansView: View {
                 .padding(.bottom, 10)
             if let o {
                 if o.orphans.isEmpty {
-                    EmptyNote(symbol: "checkmark.seal", title: "Sem sobras",
-                              detail: "Nenhum arquivo de app desinstalado encontrado.")
+                    EmptyNote(symbol: "checkmark.seal", title: "No leftovers",
+                              detail: "No files from uninstalled apps found.")
                 } else {
                     list(o)
                 }
@@ -380,9 +380,9 @@ struct OrphansView: View {
     }
 
     private func subtitle(_ o: OrphansDTO?) -> String {
-        guard let o else { return "Medindo…" }
+        guard let o else { return "Measuring…" }
         let total = o.orphans.reduce(0) { $0 + $1.size }
-        return "\(Fmt.bytes(total)) em \(Fmt.count(o.orphans.count, "sobra", "sobras"))"
+        return "\(Fmt.bytes(total)) in \(Fmt.count(o.orphans.count, "leftover", "leftovers"))"
     }
 
     private func list(_ o: OrphansDTO) -> some View {
@@ -414,7 +414,7 @@ struct OrphansView: View {
     }
 }
 
-// MARK: - Ambiente de DEBUG (screenshots do estado de confirmação)
+// MARK: - DEBUG environment (screenshots of the confirmation state)
 
 private struct PreviewConfirmingKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {

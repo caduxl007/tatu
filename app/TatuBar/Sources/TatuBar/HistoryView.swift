@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// O que o tatu fez nesta máquina (oplog). Prévias ficam escondidas por
-/// padrão: o app faz dry-run a cada abertura e elas soterrariam as ações.
+/// What tatu has done on this machine (oplog). Previews are hidden by
+/// default: the app does a dry-run on every open and they would bury the actions.
 struct HistoryView: View {
     @EnvironmentObject private var store: TatuStore
     let back: () -> Void
     @State private var includePreviews = false
-    /// Agrupar/ordenar/parsear datas é caro com o log grande: só refaz
-    /// quando os registros ou o filtro mudam — não a cada renderização.
+    /// Grouping/sorting/parsing dates is expensive with a large log: only redo it
+    /// when the records or the filter change — not on every render.
     @State private var days: [HistoryDay] = []
     @State private var realCount = 0
 
@@ -16,7 +16,7 @@ struct HistoryView: View {
     var body: some View {
         let records = store.history.value ?? []
 
-        DetailScreen(title: "Histórico", subtitle: subtitle(realCount), onBack: back,
+        DetailScreen(title: "History", subtitle: subtitle(realCount), onBack: back,
                      onRefresh: { Task { await store.loadHistory() } },
                      refreshing: store.history.isLoading) {
             if let error = store.history.error, store.history.value == nil {
@@ -25,15 +25,15 @@ struct HistoryView: View {
                 LoadingRows()
             } else if days.isEmpty {
                 EmptyNote(symbol: "clock",
-                          title: includePreviews ? "Nada registrado ainda" : "Nenhuma limpeza feita ainda",
+                          title: includePreviews ? "Nothing recorded yet" : "No cleanup done yet",
                           detail: includePreviews
-                            ? "As operações do tatu aparecem aqui."
+                            ? "tatu's operations show up here."
                             : emptyDetail(previews: records.count - realCount))
             } else {
                 ForEach(days) { day in
-                    GroupHeader(title: day.title, trailing: Fmt.count(day.records.count, "registro", "registros"))
+                    GroupHeader(title: day.title, trailing: Fmt.count(day.records.count, "record", "records"))
                     ContentGroup {
-                        LazyVStack(spacing: 0) { // até 300 linhas com prévias ligadas
+                        LazyVStack(spacing: 0) { // up to 300 rows with previews on
                             ForEach(Array(day.records.enumerated()), id: \.element.id) { i, r in
                                 if i > 0 { InsetDivider(leading: 36) }
                                 HistoryRow(record: r)
@@ -44,12 +44,12 @@ struct HistoryView: View {
             }
         } bar: {
             HStack {
-                Toggle("Incluir prévias", isOn: $includePreviews)
+                Toggle("Include previews", isOn: $includePreviews)
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .font(TypeScale.caption)
                 Spacer()
-                Button("Mostrar no Finder") { OpLog.reveal() }
+                Button("Show in Finder") { OpLog.reveal() }
                     .buttonStyle(TatuGlassButtonStyle())
             }
             .padding(.horizontal, Metrics.gutter)
@@ -68,13 +68,13 @@ struct HistoryView: View {
     }
 
     private func emptyDetail(previews: Int) -> String {
-        guard previews > 0 else { return "Quando você limpar algo, aparece aqui." }
-        return "Quando você limpar algo, aparece aqui. Já há \(Fmt.count(previews, "prévia registrada", "prévias registradas")) — ligue “Incluir prévias” para ver."
+        guard previews > 0 else { return "When you clean something, it shows up here." }
+        return "When you clean something, it shows up here. There \(previews == 1 ? "is" : "are") already \(Fmt.count(previews, "recorded preview", "recorded previews")) — turn on “Include previews” to see \(previews == 1 ? "it" : "them")."
     }
 
     private func subtitle(_ real: Int) -> String {
-        guard store.history.value != nil else { return "Carregando…" }
-        return real == 0 ? "Nenhuma ação real ainda" : Fmt.count(real, "ação real", "ações reais")
+        guard store.history.value != nil else { return "Loading…" }
+        return real == 0 ? "No real actions yet" : Fmt.count(real, "real action", "real actions")
     }
 }
 
@@ -133,10 +133,10 @@ struct HistoryRow: View {
     private var label: String {
         let base: String
         switch record.mode {
-        case "permanent": base = "Apagado"
-        case "trash": base = "Movido para a Lixeira"
-        case "skipped": base = "Mantido"
-        default: base = "Prévia"
+        case "permanent": base = "Deleted"
+        case "trash": base = "Moved to the Trash"
+        case "skipped": base = "Kept"
+        default: base = "Preview"
         }
         guard let reason = record.reason, !reason.isEmpty else { return base }
         return base + " · " + Self.reason(reason)
@@ -145,11 +145,11 @@ struct HistoryRow: View {
     static func reason(_ r: String) -> String {
         switch r {
         case "whitelist": return "whitelist"
-        case "orphan": return "sobra de app"
-        case "purge:artifact": return "artifact de projeto"
+        case "orphan": return "app leftover"
+        case "purge:artifact": return "project artifact"
         default:
-            if r.hasPrefix("leftover:") { return "dado do app" }
-            if r.hasPrefix("refused") { return "recusado pelo guardião" }
+            if r.hasPrefix("leftover:") { return "app data" }
+            if r.hasPrefix("refused") { return "refused by the guard" }
             return r
         }
     }

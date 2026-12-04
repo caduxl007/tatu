@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Visão geral: quanto disco há, quanto volta com segurança, e onde.
+/// Overview: how much disk there is, how much can safely come back, and where.
 struct HomeView: View {
     @EnvironmentObject private var store: TatuStore
     let open: (Route) -> Void
@@ -19,16 +19,16 @@ struct HomeView: View {
         }
     }
 
-    /// A promessa do produto, onde o olho termina a leitura.
+    /// The product's promise, where the eye ends the read.
     private var promise: some View {
-        Label("Nada sai sem prévia e confirmação", systemImage: "lock.shield")
+        Label("Nothing leaves without a preview and confirmation", systemImage: "lock.shield")
             .font(TypeScale.caption)
             .foregroundStyle(.tertiary)
             .frame(maxWidth: .infinity)
             .padding(.bottom, 12)
     }
 
-    // MARK: Identidade
+    // MARK: Identity
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -46,7 +46,7 @@ struct HomeView: View {
                     .help(store.status.value?.host ?? "")
             }
             Spacer(minLength: 6)
-            IconButton(symbol: "arrow.clockwise", label: "Atualizar tudo (⌘R)", spinning: store.isBusy) {
+            IconButton(symbol: "arrow.clockwise", label: "Refresh all (⌘R)", spinning: store.isBusy) {
                 Task { await store.refreshAll() }
             }
             .keyboardShortcut("r", modifiers: .command)
@@ -58,16 +58,16 @@ struct HomeView: View {
     }
 
     private var headerLine: String {
-        if store.isBusy { return "verificando…" }
-        guard let last = Section.allCases.compactMap(store.updatedAt).min() else { return "limpeza segura para macOS" }
-        return "verificado " + Fmt.relative(last, now: store.clock())
+        if store.isBusy { return "checking…" }
+        guard let last = Section.allCases.compactMap(store.updatedAt).min() else { return "safe cleanup for macOS" }
+        return "checked " + Fmt.relative(last, now: store.clock())
     }
 
     private var moreMenu: some View {
         Menu {
-            Button("Mostrar o log de operações no Finder") { OpLog.reveal() }
+            Button("Show the operations log in Finder") { OpLog.reveal() }
             Divider()
-            Button("Sair do tatu") { NSApplication.shared.terminate(nil) }
+            Button("Quit tatu") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q", modifiers: .command)
         } label: {
             Image(systemName: "ellipsis")
@@ -79,11 +79,11 @@ struct HomeView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .tatuGlass(Circle(), interactive: true)
-        .help("Mais")
-        .accessibilityLabel("Mais opções")
+        .help("More")
+        .accessibilityLabel("More options")
     }
 
-    // MARK: Tese: o disco
+    // MARK: Thesis: the disk
 
     @ViewBuilder
     private var hero: some View {
@@ -93,9 +93,9 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(parts.value).font(TypeScale.display).monospacedDigit()
-                    Text(parts.unit + " livres").font(TypeScale.displayUnit).foregroundStyle(.secondary)
+                    Text(parts.unit + " free").font(TypeScale.displayUnit).foregroundStyle(.secondary)
                 }
-                Text("de \(Fmt.bytes(disk.totalBytes)) · \(Fmt.percent(disk.usedPercent)) em uso")
+                Text("of \(Fmt.bytes(disk.totalBytes)) · \(Fmt.percent(disk.usedPercent)) used")
                     .font(TypeScale.caption)
                     .foregroundStyle(critical ? AnyShapeStyle(Tone.shell) : AnyShapeStyle(.secondary))
                     .monospacedDigit()
@@ -110,7 +110,7 @@ struct HomeView: View {
                 RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.07)).frame(width: 150, height: 30)
                 BandsShape(count: ShellMeter.bands, gap: 2.5).fill(Color.primary.opacity(0.07)).frame(height: 16)
             }
-            .accessibilityLabel("Carregando disco")
+            .accessibilityLabel("Loading disk")
         }
     }
 
@@ -119,18 +119,18 @@ struct HomeView: View {
             Circle().fill(Tone.plate).frame(width: 7, height: 7)
             if store.reclaimable > 0 {
                 (Text(Fmt.bytes(store.reclaimable)).fontWeight(.semibold)
-                 + Text(" podem voltar com segurança"))
+                 + Text(" can safely come back"))
                     .font(TypeScale.body)
                     .monospacedDigit()
             } else if Section.allCases.allSatisfy({ store.amount($0) != nil }) {
-                Text("Nada a recuperar agora").font(TypeScale.body)
+                Text("Nothing to reclaim right now").font(TypeScale.body)
             } else {
-                Text("Medindo o que pode voltar…").font(TypeScale.body).foregroundStyle(.secondary)
+                Text("Measuring what can come back…").font(TypeScale.body).foregroundStyle(.secondary)
             }
         }
     }
 
-    // MARK: Portas
+    // MARK: Entry points
 
     private var sections: some View {
         ContentGroup {
@@ -138,16 +138,16 @@ struct HomeView: View {
                    subtitle: cachesSubtitle, amount: amount(.caches),
                    loading: store.caches.isLoading, attention: store.caches.error != nil) { open(.section(.caches)) }
             InsetDivider()
-            NavRow(symbol: "hammer.fill", tint: Tone.clay, title: "Projetos",
+            NavRow(symbol: "hammer.fill", tint: Tone.clay, title: "Projects",
                    subtitle: projectsSubtitle, amount: amount(.projects),
                    loading: store.projects.isLoading, attention: store.projects.error != nil) { open(.section(.projects)) }
             InsetDivider()
-            NavRow(symbol: "app.dashed", tint: Tone.slate, title: "Apps removidos",
+            NavRow(symbol: "app.dashed", tint: Tone.slate, title: "Removed apps",
                    subtitle: orphansSubtitle, amount: amount(.orphans),
                    loading: store.orphans.isLoading, attention: store.orphans.error != nil) { open(.section(.orphans)) }
             InsetDivider()
-            NavRow(symbol: "clock.arrow.circlepath", tint: .gray, title: "Histórico",
-                   subtitle: "O que o tatu já fez nesta máquina") { open(.history) }
+            NavRow(symbol: "clock.arrow.circlepath", tint: .gray, title: "History",
+                   subtitle: "What tatu has already done on this machine") { open(.history) }
         }
     }
 
@@ -156,21 +156,21 @@ struct HomeView: View {
     }
 
     private var cachesSubtitle: String {
-        if store.caches.error != nil { return "Não deu para medir — abra para ver" }
-        guard let plan = store.caches.value else { return "Caches que os apps recriam" }
-        return Fmt.count(plan.active.count, "local", "locais") + " · rebuildáveis"
+        if store.caches.error != nil { return "Could not measure — open to see" }
+        guard let plan = store.caches.value else { return "Caches that apps recreate" }
+        return Fmt.count(plan.active.count, "location", "locations") + " · rebuildable"
     }
 
     private var projectsSubtitle: String {
-        if store.projects.error != nil { return "Não deu para medir — abra para ver" }
-        guard let p = store.projects.value else { return "node_modules, builds parados" }
-        return Fmt.count(p.eligible.count, "artifact", "artifacts") + " parados há +\(store.purgeAge.label)"
+        if store.projects.error != nil { return "Could not measure — open to see" }
+        guard let p = store.projects.value else { return "node_modules, idle builds" }
+        return Fmt.count(p.eligible.count, "artifact", "artifacts") + " idle for +\(store.purgeAge.label)"
     }
 
     private var orphansSubtitle: String {
-        if store.orphans.error != nil { return "Não deu para medir — abra para ver" }
-        guard let o = store.orphans.value else { return "Sobras de apps desinstalados" }
-        return Fmt.count(o.orphans.count, "sobra", "sobras") + " · vão para a Lixeira"
+        if store.orphans.error != nil { return "Could not measure — open to see" }
+        guard let o = store.orphans.value else { return "Leftovers from uninstalled apps" }
+        return Fmt.count(o.orphans.count, "leftover", "leftovers") + " · go to the Trash"
     }
 }
 

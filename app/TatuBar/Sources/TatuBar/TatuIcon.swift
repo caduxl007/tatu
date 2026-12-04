@@ -1,9 +1,9 @@
 import AppKit
 
-// Mascote pixel art do tatu — MESMA grade e paleta do ui/mascot.go,
-// portadas para renderizar como NSImage via CGContext (buffer RGBA direto;
-// NSBitmapImageRep.setColor com colorspace mal-formado não pinta nada —
-// foi o bug do ícone invisível).
+// Armadillo (tatu) pixel-art mascot — SAME grid and palette as ui/mascot.go,
+// ported to render as an NSImage via CGContext (raw RGBA buffer;
+// NSBitmapImageRep.setColor with a malformed colorspace paints nothing —
+// that was the invisible-icon bug).
 enum TatuIcon {
     static let grid = [
         ".............AA...BB....",
@@ -26,7 +26,7 @@ enum TatuIcon {
         ".JEDE..AAAAA.BBB........",
     ]
 
-    /// Paleta em RGBA (uint8) — valores idênticos ao ui/mascot.go.
+    /// RGBA palette (uint8) — values identical to ui/mascot.go.
     static let palette: [Character: (r: UInt8, g: UInt8, b: UInt8)] = [
         "A": (236, 183, 115),
         "B": (201, 145, 89),
@@ -41,15 +41,15 @@ enum TatuIcon {
         "H": (243, 114, 93),
     ]
 
-    /// Renderiza a grade como NSImage pixel art.
-    /// Bitmap `pixel`x por célula; NSImage declarado em PONTOS = dimensão
-    /// da grade (ex.: 24x18 pt com bitmap 2x = nítido em Retina).
+    /// Renders the grid as a pixel-art NSImage.
+    /// Bitmap is `pixel`x per cell; NSImage is declared in POINTS = grid
+    /// dimensions (e.g. 24x18 pt with a 2x bitmap = sharp on Retina).
     private static func render(colorful: Bool, pixel: Int) -> NSImage {
         let cols = grid[0].count
         let rows = grid.count
         let w = cols * pixel, h = rows * pixel
 
-        var buf = [UInt8](repeating: 0, count: w * h * 4) // RGBA zerado = transparente
+        var buf = [UInt8](repeating: 0, count: w * h * 4) // zeroed RGBA = transparent
         for (y, row) in grid.enumerated() {
             for (x, ch) in row.enumerated() {
                 let rgb: (r: UInt8, g: UInt8, b: UInt8)
@@ -58,13 +58,13 @@ enum TatuIcon {
                     rgb = c
                 } else {
                     guard ch != "." else { continue }
-                    rgb = (0, 0, 0) // silhueta: template usa a alpha
+                    rgb = (0, 0, 0) // silhouette: template images use the alpha
                 }
                 for dy in 0..<pixel {
                     for dx in 0..<pixel {
                         let px = x * pixel + dx
-                        // buffer do CGContext: primeira linha em memória JÁ é
-                        // o topo da imagem — sem flip (o flip deixava de cabeça pra baixo)
+                        // CGContext buffer: the first row in memory IS already
+                        // the top of the image — no flip (flipping turned it upside down)
                         let py = y * pixel + dy
                         let i = (py * w + px) * 4
                         buf[i] = rgb.r; buf[i + 1] = rgb.g; buf[i + 2] = rgb.b; buf[i + 3] = 255
@@ -86,13 +86,13 @@ enum TatuIcon {
         return img
     }
 
-    /// Silhueta para a BARRA DE MENUS: template → segue o tema do sistema.
+    /// Silhouette for the MENU BAR: template → follows the system theme.
     static let menuBar: NSImage = {
         let img = render(colorful: false, pixel: 2)
         img.isTemplate = true
         return img
     }()
 
-    /// Sprite colorido para o HEADER da janela (24x18 pt, bitmap 2x).
+    /// Colored sprite for the window HEADER (24x18 pt, 2x bitmap).
     static let colorful: NSImage = render(colorful: true, pixel: 2)
 }

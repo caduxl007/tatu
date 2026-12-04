@@ -1,10 +1,10 @@
 import SwiftUI
 
-// MARK: - Carapaça: o medidor de disco
+// MARK: - Carapace: the disk meter
 //
-// Nove cintas, como o tatu-galinha (Dasypus novemcinctus). Casco = usado,
-// placas claras = a parte do usado que pode voltar com segurança (fica
-// colada ao livre: é o que vira livre), trilho = livre.
+// Nine bands, like the nine-banded armadillo (Dasypus novemcinctus). Shell =
+// used, light plates = the part of the used space that can safely come back
+// (sits next to the free part: it is what becomes free), track = free.
 
 struct ShellMeter: View {
     let total: Int64
@@ -23,7 +23,7 @@ struct ShellMeter: View {
                 Rectangle().fill(Tone.plate)
                     .frame(width: w * recF)
                     .offset(x: w * (usedF - recF))
-                // placas iluminadas por cima: relevo sem sombra
+                // plates lit from above: relief without a shadow
                 LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
             }
             .mask(BandsShape(count: Self.bands, gap: 2.5))
@@ -32,8 +32,8 @@ struct ShellMeter: View {
         }
         .frame(height: 16)
         .accessibilityElement()
-        .accessibilityLabel("Disco")
-        .accessibilityValue("\(Int(usedF * 100))% usado, \(Fmt.bytes(reclaimable)) recuperáveis")
+        .accessibilityLabel("Disk")
+        .accessibilityValue("\(Int(usedF * 100))% used, \(Fmt.bytes(reclaimable)) reclaimable")
     }
 
     private func fraction(_ v: Int64) -> CGFloat {
@@ -42,7 +42,7 @@ struct ShellMeter: View {
     }
 }
 
-/// Cintas com as pontas arredondadas como o casco.
+/// Bands with rounded ends like the shell.
 struct BandsShape: Shape {
     let count: Int
     let gap: CGFloat
@@ -64,9 +64,9 @@ struct BandsShape: Shape {
     }
 }
 
-// MARK: - Linhas navegáveis
+// MARK: - Navigable rows
 
-/// Linha clicável com hover/pressed; foco de teclado vem do Button.
+/// Clickable row with hover/pressed states; keyboard focus comes from Button.
 struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         RowBody(configuration: configuration)
@@ -140,11 +140,11 @@ struct NavRow: View {
         }
         .buttonStyle(RowButtonStyle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Abre \(title)")
+        .accessibilityHint("Opens \(title)")
     }
 }
 
-/// Agrupamento de conteúdo (NÃO é vidro: é conteúdo sobre o painel).
+/// Content grouping (NOT glass: it is content over the panel).
 struct ContentGroup<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
@@ -164,7 +164,7 @@ struct InsetDivider: View {
     }
 }
 
-/// Barra fina proporcional ao maior item da lista.
+/// Thin bar proportional to the largest item in the list.
 struct ProportionBar: View {
     let fraction: Double
     var tint: Color = Tone.plate
@@ -209,7 +209,7 @@ struct GroupHeader: View {
     }
 }
 
-/// Vazio = convite (ou boa notícia), não silêncio.
+/// Empty = an invitation (or good news), not silence.
 struct EmptyNote: View {
     let symbol: String
     let title: String
@@ -232,7 +232,7 @@ struct EmptyNote: View {
     }
 }
 
-/// Erro: o que aconteceu (a recusa do CLI) e o que fazer.
+/// Error: what happened (the CLI's refusal) and what to do.
 struct ErrorNote: View {
     let message: String
     let retry: () -> Void
@@ -243,7 +243,7 @@ struct ErrorNote: View {
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tone.shell)
             }
-            Button("Tentar de novo", action: retry)
+            Button("Try again", action: retry)
                 .buttonStyle(TatuGlassButtonStyle())
         }
         .padding(12)
@@ -252,7 +252,7 @@ struct ErrorNote: View {
     }
 }
 
-// MARK: - Cabeçalho de tela
+// MARK: - Screen header
 
 struct IconButton: View {
     let symbol: String
@@ -283,7 +283,7 @@ struct ScreenHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            IconButton(symbol: "chevron.left", label: "Voltar (⌘[)", action: onBack)
+            IconButton(symbol: "chevron.left", label: "Back (⌘[)", action: onBack)
                 .keyboardShortcut("[", modifiers: .command)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(TypeScale.title)
@@ -302,8 +302,8 @@ struct ScreenHeader<Trailing: View>: View {
     }
 }
 
-/// Tela de detalhe: cabeçalho fixo, conteúdo que rola POR BAIXO da barra
-/// de ação flutuante (o conteúdo some num fade; o vidro fica por cima).
+/// Detail screen: fixed header, content that scrolls UNDER the floating
+/// action bar (the content fades out; the glass stays on top).
 struct DetailScreen<Content: View, Bar: View>: View {
     let title: String
     let subtitle: String
@@ -317,7 +317,7 @@ struct DetailScreen<Content: View, Bar: View>: View {
         VStack(spacing: 0) {
             ScreenHeader(title: title, subtitle: subtitle, onBack: onBack) {
                 if let onRefresh {
-                    IconButton(symbol: "arrow.clockwise", label: "Atualizar (⌘R)",
+                    IconButton(symbol: "arrow.clockwise", label: "Refresh (⌘R)",
                                spinning: refreshing, action: onRefresh)
                         .keyboardShortcut("r", modifiers: .command)
                         .disabled(refreshing)
@@ -327,11 +327,11 @@ struct DetailScreen<Content: View, Bar: View>: View {
                 content()
                     .padding(.horizontal, Metrics.gutter)
                     .padding(.top, 8)
-                    .padding(.bottom, 100) // o último item sobe acima da barra
+                    .padding(.bottom, 100) // the last item scrolls up above the bar
             }
             .scrollIndicators(.never)
-            // Fade curto no topo; embaixo o conteúdo some ANTES da barra:
-            // a legenda da ação nunca disputa leitura com o que rola.
+            // Short fade at the top; at the bottom the content disappears BEFORE the bar:
+            // the action caption never competes for reading with what scrolls.
             .mask(
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom)
@@ -347,11 +347,11 @@ struct DetailScreen<Content: View, Bar: View>: View {
     }
 }
 
-// MARK: - Barra de ação com confirmação inline
+// MARK: - Action bar with inline confirmation
 //
-// Um clique NUNCA apaga: o botão principal se transforma em
-// [Cancelar | Confirmar] (morph de vidro). O confirmar só arma depois de
-// 0,6 s (duplo clique não atravessa) e a confirmação expira em 10 s.
+// A single click NEVER deletes: the primary button turns into
+// [Cancel | Confirm] (glass morph). Confirm only arms after 0.6 s
+// (a double click doesn't get through) and the confirmation expires in 10 s.
 
 struct ActionBarModel {
     var caption: String
@@ -369,10 +369,10 @@ struct ActionBarModel {
 
 struct ActionBar: View {
     let model: ActionBarModel
-    let onPrimary: () -> Void        // quando NÃO pede confirmação (ex.: atualizar)
+    let onPrimary: () -> Void        // when it does NOT ask for confirmation (e.g. refresh)
     let needsConfirmation: Bool
     let onConfirm: () -> Void
-    var startConfirming = false      // DEBUG: screenshots do estado de confirmação
+    var startConfirming = false      // DEBUG: screenshots of the confirmation state
 
     @State private var confirming = false
     @State private var armed = false
@@ -402,7 +402,7 @@ struct ActionBar: View {
             TatuGlassContainer(spacing: 6) {
                 HStack(spacing: 6) {
                     if confirming {
-                        Button("Cancelar") { setConfirming(false) }
+                        Button("Cancel") { setConfirming(false) }
                             .buttonStyle(TatuGlassButtonStyle())
                             .keyboardShortcut(.cancelAction)
                             .tatuGlassID("cancel", in: glass)
@@ -413,7 +413,7 @@ struct ActionBar: View {
                         .buttonStyle(TatuGlassButtonStyle(tint: model.confirmTint))
                         .disabled(!armed)
                         .tatuGlassID("primary", in: glass)
-                        .accessibilityHint("Executa a ação de verdade")
+                        .accessibilityHint("Performs the real action")
                     } else {
                         Button {
                             if needsConfirmation { setConfirming(true) } else { onPrimary() }
@@ -434,7 +434,7 @@ struct ActionBar: View {
         .padding(.bottom, 12)
         .animation(reduceMotion ? nil : Motion.morph, value: confirming)
         .onChange(of: model.primaryEnabled) { _, enabled in
-            if !enabled { setConfirming(false) } // prévia mudou: confirmação velha não vale
+            if !enabled { setConfirming(false) } // the preview changed: a stale confirmation is void
         }
         .onAppear { if startConfirming { setConfirming(true) } }
         .onDisappear { expiry?.cancel() }

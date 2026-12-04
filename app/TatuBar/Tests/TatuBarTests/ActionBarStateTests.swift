@@ -1,8 +1,8 @@
 import XCTest
 @testable import TatuBar
 
-/// A máquina de estados da barra decide quando o botão de confirmar existe.
-/// Era o trecho de segurança do app sem teste nenhum.
+/// The bar's state machine decides when the confirm button exists.
+/// It was the app's safety-critical piece with no tests at all.
 @MainActor
 final class ActionBarStateTests: XCTestCase {
     var now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -20,8 +20,8 @@ final class ActionBarStateTests: XCTestCase {
         let bar = s.actionBar(.caches, itemCount: 3)
         XCTAssertTrue(bar.confirms)
         XCTAssertTrue(bar.model.primaryEnabled)
-        XCTAssertTrue(bar.model.primary.hasPrefix("Limpar "), bar.model.primary)
-        XCTAssertEqual(bar.model.confirmDetail, "Não passa pela Lixeira")
+        XCTAssertTrue(bar.model.primary.hasPrefix("Clean "), bar.model.primary)
+        XCTAssertEqual(bar.model.confirmDetail, "Skips the Trash")
     }
 
     func testStalePreviewOnlyOffersRefresh() async {
@@ -30,17 +30,17 @@ final class ActionBarStateTests: XCTestCase {
         now = now.addingTimeInterval(TatuStore.actionMaxAge + 1)
         let bar = s.actionBar(.caches, itemCount: 3)
         XCTAssertFalse(bar.confirms)
-        XCTAssertEqual(bar.model.primary, "Atualizar prévia")
+        XCTAssertEqual(bar.model.primary, "Refresh preview")
     }
 
     func testErrorOffersRetryNotConfirm() async {
         let r = FakeRunner()
-        r.fail["clean"] = "error: whitelist ilegível"
+        r.fail["clean"] = "error: unreadable whitelist"
         let s = store(r)
         await s.refresh(.caches)
         let bar = s.actionBar(.caches, itemCount: 0)
         XCTAssertFalse(bar.confirms)
-        XCTAssertEqual(bar.model.primary, "Tentar de novo")
+        XCTAssertEqual(bar.model.primary, "Try again")
     }
 
     func testOrphansAreReversibleWording() async {
@@ -48,18 +48,18 @@ final class ActionBarStateTests: XCTestCase {
         await s.refresh(.orphans)
         let bar = s.actionBar(.orphans, itemCount: 3)
         XCTAssertTrue(bar.confirms)
-        XCTAssertEqual(bar.model.confirmTitle, "Mover 3 itens?")
-        XCTAssertEqual(bar.model.confirmDetail, "Vão para a Lixeira")
+        XCTAssertEqual(bar.model.confirmTitle, "Move 3 items?")
+        XCTAssertEqual(bar.model.confirmDetail, "They go to the Trash")
     }
 }
 
-/// `doneMessage` lê a saída REAL de `--yes` (fixtures geradas com o CLI num
-/// HOME temporário) — antes só havia fixtures de dry-run.
+/// `doneMessage` reads the REAL output of `--yes` (fixtures generated with the CLI in a
+/// temporary HOME) — before, there were only dry-run fixtures.
 @MainActor
 final class DoneMessageTests: XCTestCase {
     func testMessagesFromRealYesOutput() throws {
-        XCTAssertEqual(TatuStore.doneMessage(.caches, try fixture("clean-yes")), "\(Fmt.bytes(4096)) liberados")
-        XCTAssertEqual(TatuStore.doneMessage(.projects, try fixture("purge-yes")), "\(Fmt.bytes(2048)) liberados")
-        XCTAssertEqual(TatuStore.doneMessage(.orphans, try fixture("orphans-yes")), "\(Fmt.bytes(1024)) na Lixeira")
+        XCTAssertEqual(TatuStore.doneMessage(.caches, try fixture("clean-yes")), "\(Fmt.bytes(4096)) freed")
+        XCTAssertEqual(TatuStore.doneMessage(.projects, try fixture("purge-yes")), "\(Fmt.bytes(2048)) freed")
+        XCTAssertEqual(TatuStore.doneMessage(.orphans, try fixture("orphans-yes")), "\(Fmt.bytes(1024)) in the Trash")
     }
 }

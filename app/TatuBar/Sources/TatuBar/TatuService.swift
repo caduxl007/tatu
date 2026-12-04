@@ -1,9 +1,9 @@
 import Foundation
 
-// MARK: - Binário
+// MARK: - Binary
 
 enum Tatu {
-    /// Caminho do binário confiável, ou nil se não há (ver resolveBinary).
+    /// Path of the trusted binary, or nil if there is none (see resolveBinary).
     static var binaryPath: String? {
         #if DEBUG
         let allowEnv = true
@@ -14,10 +14,10 @@ enum Tatu {
                              allowEnvOverride: allowEnv, isTrustedExecutable: isTrustedExecutable)
     }
 
-    /// Ordem FIXA — o local dos instaladores primeiro. Data de modificação
-    /// não decide nada (é forjável). Só vale candidato que passa em
-    /// `isTrustedExecutable`. `TATU_BIN` só em build de debug, e só caminho
-    /// absoluto (ADR-028).
+    /// FIXED order — the installers' location first. Modification date
+    /// decides nothing (it can be forged). Only a candidate that passes
+    /// `isTrustedExecutable` counts. `TATU_BIN` only in debug builds, and only
+    /// as an absolute path (ADR-028).
     static func resolveBinary(
         env: [String: String],
         home: String,
@@ -35,10 +35,10 @@ enum Tatu {
         return candidates.first(where: isTrustedExecutable)
     }
 
-    /// Executável que só você (ou o root) pode trocar: arquivo e pastas —
-    /// a do link e a do destino resolvido — pertencem ao usuário ou ao root
-    /// e não são graváveis por grupo/outros. `/opt/homebrew/bin` (grupo
-    /// admin gravável) não passa: outro administrador plantaria um `tatu`.
+    /// An executable that only you (or root) can replace: the file and the
+    /// directories — the link's and the resolved target's — belong to the user
+    /// or root and are not group/other-writable. `/opt/homebrew/bin` (admin
+    /// group-writable) does not pass: another administrator could plant a `tatu`.
     static func isTrustedExecutable(_ path: String) -> Bool {
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: path) else { return false }
@@ -62,7 +62,7 @@ enum Tatu {
     static let installCommand = "curl -fsSL https://raw.githubusercontent.com/caduxl007/tatu/main/install.sh | bash"
 }
 
-// MARK: - Execução
+// MARK: - Execution
 
 enum TatuError: Error, Equatable {
     case notInstalled
@@ -71,34 +71,34 @@ enum TatuError: Error, Equatable {
     case failed(status: Int32, stderr: String)
     case decode
 
-    /// Mensagem para a UI: a recusa do CLI, não um código.
+    /// Message for the UI: the CLI's refusal, not a code.
     var message: String {
         switch self {
-        case .notInstalled: return "O comando tatu não está instalado."
-        case .launch(let why): return "Não deu para abrir o tatu: \(why)"
-        case .timeout: return "O tatu demorou demais e foi interrompido."
-        case .decode: return "Resposta inesperada do tatu — atualize o app e o CLI juntos."
+        case .notInstalled: return "The tatu command is not installed."
+        case .launch(let why): return "Could not launch tatu: \(why)"
+        case .timeout: return "tatu took too long and was stopped."
+        case .decode: return "Unexpected response from tatu — update the app and the CLI together."
         case .failed(let status, let stderr):
             let line = stderr
                 .split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .last { !$0.isEmpty }
-            guard var line else { return "O tatu terminou com erro (código \(status))." }
+            guard var line else { return "tatu exited with an error (code \(status))." }
             if line.hasPrefix("error: ") { line.removeFirst("error: ".count) }
             return line
         }
     }
 }
 
-/// Fronteira com o processo: a store só conhece isto (testes injetam).
+/// Boundary with the process: the store only knows this (tests inject it).
 protocol TatuRunning: Sendable {
     func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError>
 }
 
-/// Roda o binário fora da main thread: pipes lidos em paralelo (sem
-/// deadlock >64KB), sem polling, stdin fechado e NÃO-TTY — se algum dia um
-/// comando sair sem --yes/--dry-run, o portão do CLI recusa em vez de
-/// esperar um "SIM" que nunca vem.
+/// Runs the binary off the main thread: pipes read in parallel (no
+/// deadlock >64KB), no polling, stdin closed and NOT a TTY — if a command
+/// ever goes out without --yes/--dry-run, the CLI gate refuses instead of
+/// waiting for a typed confirmation that never comes.
 struct ProcessRunner: TatuRunning {
     func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError> {
         guard let path = Tatu.binaryPath else { return .failure(.notInstalled) }
@@ -123,7 +123,7 @@ struct ProcessRunner: TatuRunning {
         }
     }
 
-    /// Depois do SIGTERM, quanto esperar antes do SIGKILL.
+    /// After SIGTERM, how long to wait before SIGKILL.
     static let killGrace: TimeInterval = 1
 
     static func runBlocking(path: String, args: [String], timeout: TimeInterval) -> Result<Data, TatuError> {
@@ -146,7 +146,7 @@ struct ProcessRunner: TatuRunning {
                 pipes.leave()
             }
         }
-        // Prazo de verdade: SIGTERM no limite, SIGKILL se ignorar.
+        // A real deadline: SIGTERM at the limit, SIGKILL if ignored.
         let pid = p.processIdentifier
         let killer = DispatchWorkItem {
             guard p.isRunning else { return }
@@ -159,8 +159,8 @@ struct ProcessRunner: TatuRunning {
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
         p.waitUntilExit()
         killer.cancel()
-        // Neto herdando o stdout segura o pipe aberto depois que o filho sai:
-        // espera os pipes com limite, nunca para sempre.
+        // A grandchild inheriting stdout holds the pipe open after the child exits:
+        // wait for the pipes with a limit, never forever.
         if pipes.wait(timeout: .now() + timeout + killGrace) == .timedOut {
             return .failure(.timeout)
         }

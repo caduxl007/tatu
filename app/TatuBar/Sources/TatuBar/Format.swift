@@ -1,17 +1,17 @@
 import Foundation
 
-/// Formatação da UI (pt-BR). Formatters são caros: criados uma vez.
+/// UI formatting (en-US). Formatters are expensive: created once.
 enum Fmt {
     private static let number: NumberFormatter = {
         let f = NumberFormatter()
-        f.locale = Locale(identifier: "pt_BR")
+        f.locale = Locale(identifier: "en_US")
         f.numberStyle = .decimal
         f.minimumFractionDigits = 0
         return f
     }()
 
-    /// Base 1000 (como o Finder). Uma casa abaixo de 100, inteiro acima:
-    /// "108 GB", "14,6 GB" — resumo, não perícia.
+    /// Base 1000 (like Finder). One decimal place below 100, whole number above:
+    /// "108 GB", "14.6 GB" — a summary, not forensics.
     static func bytes(_ b: Int64) -> String {
         if b == 0 { return "0 KB" }
         let units = ["B", "KB", "MB", "GB", "TB", "PB"]
@@ -21,7 +21,7 @@ enum Fmt {
             v /= 1000
             i += 1
         }
-        if v >= 999.5 && i < units.count - 1 { // 999,6 MB → 1 GB
+        if v >= 999.5 && i < units.count - 1 { // 999.6 MB → 1 GB
             v /= 1000
             i += 1
         }
@@ -29,7 +29,7 @@ enum Fmt {
         return "\(number.string(from: NSNumber(value: v)) ?? "\(v)") \(units[i])"
     }
 
-    /// "106,7 GB" → ("106,7", "GB"): número grande, unidade menor.
+    /// "106.7 GB" → ("106.7", "GB"): big number, smaller unit.
     static func bytesParts(_ b: Int64) -> (value: String, unit: String) {
         let s = bytes(b)
         guard let space = s.lastIndex(where: { $0 == " " || $0 == "\u{00A0}" }) else { return (s, "") }
@@ -39,17 +39,17 @@ enum Fmt {
     static func relative(_ date: Date, now: Date) -> String {
         let s = max(0, now.timeIntervalSince(date))
         switch s {
-        case ..<60: return "agora"
-        case ..<3600: return "há \(Int(s / 60)) min"
-        case ..<86400: return "há \(Int(s / 3600)) h"
+        case ..<60: return "just now"
+        case ..<3600: return "\(Int(s / 60)) min ago"
+        case ..<86400: return "\(Int(s / 3600)) h ago"
         default:
             let d = Int(s / 86400)
-            return d == 1 ? "há 1 dia" : "há \(d) dias"
+            return d == 1 ? "1 day ago" : "\(d) days ago"
         }
     }
 
     static func idle(days: Int) -> String {
-        days == 1 ? "parado há 1 dia" : "parado há \(days) dias"
+        days == 1 ? "idle for 1 day" : "idle for \(days) days"
     }
 
     static func count(_ n: Int, _ singular: String, _ plural: String) -> String {
@@ -60,7 +60,7 @@ enum Fmt {
         String(format: "%.0f%%", v)
     }
 
-    /// Caminho curto para listas: ~ no lugar do home.
+    /// Short path for lists: ~ in place of the home directory.
     static func path(_ p: String) -> String {
         let home = NSHomeDirectory()
         return p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
@@ -68,7 +68,7 @@ enum Fmt {
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "pt_BR")
+        f.locale = Locale(identifier: "en_US")
         f.dateFormat = "HH:mm"
         return f
     }()

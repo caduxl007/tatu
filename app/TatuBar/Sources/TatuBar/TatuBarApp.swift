@@ -3,8 +3,8 @@ import SwiftUI
 @main
 struct TatuBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    /// Dono do cache de prévias: vive enquanto o app vive, então reabrir o
-    /// popover é instantâneo e só re-mede o que ficou velho.
+    /// Owner of the preview cache: lives as long as the app does, so reopening
+    /// the popover is instant and only re-measures what went stale.
     @StateObject private var store = TatuStore(cache: .standard)
 
     var body: some Scene {
@@ -12,18 +12,18 @@ struct TatuBarApp: App {
             RootView()
                 .environmentObject(store)
         } label: {
-            Image(nsImage: TatuIcon.menuBar) // tatu em template: adapta ao tema
+            Image(nsImage: TatuIcon.menuBar) // tatu as a template image: adapts to the theme
                 .resizable()
                 .interpolation(.none)
                 .scaledToFit()
-                .frame(height: 16) // barra de menus tem ~22pt de altura
+                .frame(height: 16) // the menu bar is ~22pt tall
         }
         .menuBarExtraStyle(.window)
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    // LSUIElement no Info.plist esconde o Dock; nada a fazer aqui.
+    // LSUIElement in Info.plist hides the Dock icon; nothing to do here.
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         PreviewWindow.openIfRequested()
@@ -32,9 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 #if DEBUG
-/// Só em builds de debug: `TATU_BAR_PREVIEW=<tela> TATU_BAR_SHOT=<png>`
-/// abre a UI numa janela com o material do popover e salva uma screenshot
-/// dela mesma quando os dados chegam. Telas: home, caches, projects,
+/// Debug builds only: `TATU_BAR_PREVIEW=<screen> TATU_BAR_SHOT=<png>`
+/// opens the UI in a window with the popover material and saves a screenshot
+/// of itself once the data arrives. Screens: home, caches, projects,
 /// orphans, history, confirm, missing.
 @MainActor
 enum PreviewWindow {
@@ -72,12 +72,12 @@ enum PreviewWindow {
             host.topAnchor.constraint(equalTo: effect.topAnchor),
             host.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
         ])
-        // Fora da área visível, sem mouse e sem roubar o foco: a captura
-        // não pode depender (nem sofrer) de cliques de quem está usando a máquina.
+        // Off-screen, ignoring the mouse and not stealing focus: the capture
+        // must neither depend on nor suffer from clicks by whoever is using the machine.
         let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: Metrics.width, height: Metrics.height),
                          styleMask: [.borderless], backing: .buffered, defer: false)
         w.contentView = effect
-        if let scheme = env["TATU_BAR_SCHEME"] { // o material segue a aparência da JANELA
+        if let scheme = env["TATU_BAR_SCHEME"] { // the material follows the WINDOW's appearance
             w.appearance = NSAppearance(named: scheme == "dark" ? .darkAqua : .aqua)
         }
         w.isOpaque = false
@@ -93,7 +93,7 @@ enum PreviewWindow {
 
         guard let shot = env["TATU_BAR_SHOT"] else { return }
         Task { @MainActor in
-            // espera os dados (scans reais) e as animações assentarem
+            // wait for the data (real scans) and the animations to settle
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             for _ in 0..<480 where store.isBusy || store.history.isLoading {
                 try? await Task.sleep(nanoseconds: 250_000_000)
@@ -107,7 +107,7 @@ enum PreviewWindow {
     static func capture(_ w: NSWindow, to path: String) {
         guard let cg = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(w.windowNumber),
                                                [.boundsIgnoreFraming, .bestResolution]) else {
-            FileHandle.standardError.write(Data("captura falhou\n".utf8))
+            FileHandle.standardError.write(Data("capture failed\n".utf8))
             return
         }
         let rep = NSBitmapImageRep(cgImage: cg)

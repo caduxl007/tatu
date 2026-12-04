@@ -6,9 +6,9 @@ enum Route: Hashable {
     case history
 }
 
-/// Navegação em pilha rasa (início → detalhe) com tamanho FIXO: o popover
-/// não pula de altura entre telas. Ida desliza da direita, volta da
-/// esquerda; com Reduce Motion, só cruza opacidade.
+/// Shallow stack navigation (home → detail) with a FIXED size: the popover
+/// doesn't jump in height between screens. Forward slides in from the right,
+/// back from the left; with Reduce Motion it only cross-fades.
 struct RootView: View {
     @EnvironmentObject private var store: TatuStore
     @State var route: Route = .home
@@ -64,7 +64,7 @@ struct RootView: View {
     }
 }
 
-/// Sem o CLI o app não tem o que mostrar: diz o que falta e como resolver.
+/// Without the CLI the app has nothing to show: it says what is missing and how to fix it.
 struct NotInstalledView: View {
     let recheck: () -> Void
     @State private var copied = false
@@ -78,8 +78,8 @@ struct NotInstalledView: View {
                 .frame(width: 72, height: 54)
                 .accessibilityHidden(true)
             VStack(spacing: 4) {
-                Text("Falta o comando tatu").font(TypeScale.title)
-                Text("Este app mostra e confirma; quem mede e limpa é o tatu do terminal. Instale com:")
+                Text("The tatu command is missing").font(TypeScale.title)
+                Text("This app shows and confirms; the tatu command in the terminal does the measuring and cleaning. Install it with:")
                     .font(TypeScale.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -99,12 +99,12 @@ struct NotInstalledView: View {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(TatuGlassButtonStyle(form: .circle))
-                .help("Copiar comando")
-                .accessibilityLabel(copied ? "Copiado" : "Copiar comando")
+                .help("Copy command")
+                .accessibilityLabel(copied ? "Copied" : "Copy command")
             }
             .padding(10)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Button("Já instalei — verificar de novo", action: recheck)
+            Button("I installed it — check again", action: recheck)
                 .buttonStyle(TatuGlassButtonStyle(tint: Tone.shell))
             Spacer()
         }

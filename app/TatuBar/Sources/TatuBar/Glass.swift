@@ -1,17 +1,17 @@
 import SwiftUI
 
-// Liquid Glass (macOS 26) com fallback de material — a ÚNICA porta de
-// entrada para vidro no app. Regra (HIG): vidro só na camada de CONTROLE
-// que flutua sobre o conteúdo (botões, barra de ação); listas e o medidor
-// são conteúdo e nunca levam vidro (vidro sobre vidro vira lama).
+// Liquid Glass (macOS 26) with a material fallback — the ONLY entry point
+// for glass in the app. Rule (HIG): glass only on the CONTROL layer that
+// floats over content (buttons, action bar); lists and the meter are
+// content and never get glass (glass on glass turns to mud).
 //
-// As APIs de vidro só existem no SDK do macOS 26 (Xcode 26 / Swift 6.2):
-// `#if compiler(>=6.2)` mantém o build com SDKs antigos, e `#available`
-// mantém o binário rodando em macOS 13–15 com o fallback.
+// The glass APIs only exist in the macOS 26 SDK (Xcode 26 / Swift 6.2):
+// `#if compiler(>=6.2)` keeps the build working with older SDKs, and
+// `#available` keeps the binary running on macOS 13–15 with the fallback.
 
 extension View {
-    /// Superfície de vidro no formato `shape`. `tint` colore o vidro (ação
-    /// principal); `interactive` dá a resposta ao ponteiro/clique.
+    /// Glass surface in the given `shape`. `tint` colors the glass (primary
+    /// action); `interactive` adds pointer/click response.
     @ViewBuilder
     func tatuGlass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         #if compiler(>=6.2)
@@ -25,7 +25,7 @@ extension View {
         #endif
     }
 
-    /// Identidade para o morph entre formas dentro de `TatuGlassContainer`.
+    /// Identity for morphing between shapes inside `TatuGlassContainer`.
     @ViewBuilder
     func tatuGlassID(_ id: String, in namespace: Namespace.ID) -> some View {
         #if compiler(>=6.2)
@@ -52,7 +52,7 @@ private enum GlassFactory {
 }
 #endif
 
-/// Agrupa formas de vidro para renderizarem juntas e se fundirem/morfarem.
+/// Groups glass shapes so they render together and can merge/morph.
 struct TatuGlassContainer<Content: View>: View {
     var spacing: CGFloat
     @ViewBuilder var content: () -> Content
@@ -70,8 +70,8 @@ struct TatuGlassContainer<Content: View>: View {
     }
 }
 
-/// macOS < 26: material + filete de luz + sombra curta. Com tint vira
-/// cápsula sólida (contraste garantido para o texto branco).
+/// macOS < 26: material + light hairline + short shadow. With a tint it becomes
+/// a solid capsule (contrast guaranteed for the white text).
 private struct FallbackGlass<S: Shape>: ViewModifier {
     let shape: S
     let tint: Color?
@@ -83,8 +83,8 @@ private struct FallbackGlass<S: Shape>: ViewModifier {
                 if let tint {
                     shape.fill(tint.gradient)
                 } else {
-                    // material sobre o painel com vibrancy escurece demais:
-                    // um véu claro lê como vidro sem pesar
+                    // material over a vibrancy panel darkens too much:
+                    // a light veil reads as glass without feeling heavy
                     shape.fill(Color.primary.opacity(scheme == .dark ? 0.12 : 0.06))
                 }
             }
@@ -95,7 +95,7 @@ private struct FallbackGlass<S: Shape>: ViewModifier {
     }
 }
 
-/// Botão de vidro: cápsula (texto) ou círculo (ícone).
+/// Glass button: capsule (text) or circle (icon).
 struct TatuGlassButtonStyle: ButtonStyle {
     enum Form { case capsule, circle }
     var tint: Color? = nil

@@ -1,12 +1,12 @@
 import XCTest
 @testable import TatuBar
 
-/// O app executa o binário com `--yes`: quem consegue colocar um `tatu` no
-/// caminho escolhido executa código com os privilégios do usuário (ADR-028).
-/// "Mais recente vence" deixava um binário plantado (data forjada) num
-/// diretório gravável por outros administradores vencer o instalado.
+/// The app runs the binary with `--yes`: whoever can place a `tatu` on the
+/// chosen path runs code with the user's privileges (ADR-028).
+/// "Most recent wins" let a planted binary (forged date) in a directory
+/// writable by other administrators beat the installed one.
 final class BinaryResolutionTests: XCTestCase {
-    let home = "/Users/teste"
+    let home = "/Users/test"
     var local: String { "\(home)/.local/bin/tatu" }
     let brew = "/opt/homebrew/bin/tatu"
     let legacy = "/usr/local/bin/tatu"
@@ -26,7 +26,7 @@ final class BinaryResolutionTests: XCTestCase {
     }
 
     func testUntrustedCandidateIsSkipped() {
-        // ~/.local/bin/tatu existe mas falha a checagem (dono/permissão)
+        // ~/.local/bin/tatu exists but fails the check (owner/permissions)
         XCTAssertEqual(resolve(trusted: [legacy]), legacy)
     }
 
@@ -40,10 +40,10 @@ final class BinaryResolutionTests: XCTestCase {
     }
 
     func testEnvOverrideMustBeAbsolute() {
-        XCTAssertEqual(resolve(env: ["TATU_BIN": "relativo/tatu"], trusted: [local], debug: true), local)
+        XCTAssertEqual(resolve(env: ["TATU_BIN": "relative/tatu"], trusted: [local], debug: true), local)
     }
 
-    /// Checagem real de dono/permissão contra arquivos temporários.
+    /// Real owner/permission check against temporary files.
     func testTrustCheckRejectsGroupOrOtherWritable() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -55,9 +55,9 @@ final class BinaryResolutionTests: XCTestCase {
         XCTAssertTrue(Tatu.isTrustedExecutable(bin))
 
         try FileManager.default.setAttributes([.posixPermissions: 0o775], ofItemAtPath: bin)
-        XCTAssertFalse(Tatu.isTrustedExecutable(bin), "arquivo gravável pelo grupo")
+        XCTAssertFalse(Tatu.isTrustedExecutable(bin), "file writable by the group")
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin)
         try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: dir.path)
-        XCTAssertFalse(Tatu.isTrustedExecutable(bin), "pasta gravável por outros")
+        XCTAssertFalse(Tatu.isTrustedExecutable(bin), "directory writable by others")
     }
 }

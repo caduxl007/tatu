@@ -1,12 +1,12 @@
 import XCTest
 @testable import TatuBar
 
-/// Runner falso: responde por comando com fixtures e registra as chamadas.
+/// Fake runner: answers per command with fixtures and records the calls.
 final class FakeRunner: TatuRunning, @unchecked Sendable {
     var calls: [[String]] = []
-    var fail: [String: String] = [:] // subcomando → stderr
-    var delayByAge: [String: UInt64] = [:] // valor de --older-than → nanossegundos
-    var delayYes: UInt64 = 0 // atraso das ações (--yes)
+    var fail: [String: String] = [:] // subcommand → stderr
+    var delayByAge: [String: UInt64] = [:] // --older-than value → nanoseconds
+    var delayYes: UInt64 = 0 // delay of the actions (--yes)
     let lock = NSLock()
 
     func run(_ args: [String], timeout: TimeInterval) async -> Result<Data, TatuError> {
@@ -45,11 +45,11 @@ final class StoreTests: XCTestCase {
         let r = FakeRunner()
         let store = makeStore(r)
         await store.refreshStale()
-        await store.refreshStale() // fresco: não reescaneia
+        await store.refreshStale() // fresh: does not rescan
         XCTAssertEqual(r.count(["clean", "--dry-run", "--json"]), 1)
         XCTAssertEqual(r.count(["purge", "--dry-run", "--json", "--older-than", "7d"]), 1)
         XCTAssertEqual(r.count(["uninstall", "--leftovers", "--dry-run", "--json"]), 1)
-        XCTAssertEqual(r.count(["status", "--json"]), 2) // disco é barato: sempre
+        XCTAssertEqual(r.count(["status", "--json"]), 2) // disk is cheap: always
         XCTAssertNotNil(store.caches.value)
         XCTAssertGreaterThan(store.reclaimable, 0)
 
@@ -58,19 +58,19 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(r.count(["clean", "--dry-run", "--json"]), 2)
     }
 
-    /// Segurança (ADR-018): o app só passa --yes com prévia FRESCA.
+    /// Safety (ADR-018): the app only passes --yes with a FRESH preview.
     func testPerformRefusesWithoutFreshPreview() async {
         let r = FakeRunner()
         let store = makeStore(r)
         XCTAssertFalse(store.canAct(.caches))
-        await store.perform(.caches) // sem prévia nenhuma
+        await store.perform(.caches) // no preview at all
         XCTAssertFalse(r.anyYes)
 
         await store.refresh(.caches)
         XCTAssertTrue(store.canAct(.caches))
         now = now.addingTimeInterval(TatuStore.actionMaxAge + 1)
         XCTAssertFalse(store.canAct(.caches))
-        await store.perform(.caches) // prévia velha
+        await store.perform(.caches) // stale preview
         XCTAssertFalse(r.anyYes)
     }
 
@@ -104,17 +104,17 @@ final class StoreTests: XCTestCase {
 
     func testFailureShowsCLIReason() async {
         let r = FakeRunner()
-        r.fail["purge"] = "unsafe purge root: raiz \"~\": …\n"
+        r.fail["purge"] = "unsafe purge root: root \"~\": …\n"
         let store = makeStore(r)
         await store.refresh(.projects)
         XCTAssertNil(store.projects.value)
-        XCTAssertEqual(store.projects.error, "unsafe purge root: raiz \"~\": …")
+        XCTAssertEqual(store.projects.error, "unsafe purge root: root \"~\": …")
         XCTAssertFalse(store.canAct(.projects))
     }
 }
 
-/// Prévias persistem entre execuções: a UI pinta na hora, mas prévia do
-/// disco é VELHA — reescaneia e não habilita ação (ADR-018).
+/// Previews persist between runs: the UI paints right away, but a preview from
+/// disk is STALE — it rescans and does not enable action (ADR-018).
 @MainActor
 final class PreviewCacheTests: XCTestCase {
     func testPersistedPreviewPaintsButNeverAuthorizesAction() async throws {
@@ -125,7 +125,7 @@ final class PreviewCacheTests: XCTestCase {
         let first = TatuStore(runner: r1, clock: { now }, cache: PreviewCache(dir: dir))
         await first.refresh(.caches)
 
-        now = now.addingTimeInterval(3600) // app reaberto uma hora depois
+        now = now.addingTimeInterval(3600) // app reopened an hour later
         let r2 = FakeRunner()
         let second = TatuStore(runner: r2, clock: { now }, cache: PreviewCache(dir: dir))
         XCTAssertEqual(second.caches.value?.totalFreed, first.caches.value?.totalFreed)
@@ -143,17 +143,17 @@ final class PreviewCacheTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let cache = PreviewCache(dir: dir)
         let probe = TatuStore(runner: FakeRunner())
-        try Data("{lixo".utf8).write(to: cache.fileURL(.caches, args: probe.previewArgs(.caches)))
+        try Data("{garbage".utf8).write(to: cache.fileURL(.caches, args: probe.previewArgs(.caches)))
         let store = TatuStore(runner: FakeRunner(), cache: cache)
         XCTAssertNil(store.caches.value)
     }
 }
 
 
-/// ADR-018 prometia "prévia do disco nunca autoriza ação", mas o restore
-/// usava a data do arquivo como frescor: reabrir o app em < 5 min liberava
-/// o --yes. E a prévia salva de Projetos não guardava a idade: 90 dias na
-/// tela, ação com 7 dias (apaga MAIS do que foi mostrado).
+/// ADR-018 promised "a preview from disk never authorizes action", but restore
+/// used the file's date as freshness: reopening the app in < 5 min unlocked
+/// --yes. And the saved Projects preview didn't store the age: 90 days on
+/// screen, action with 7 days (deletes MORE than what was shown).
 @MainActor
 final class PreviewAuthorizationTests: XCTestCase {
     func tempDir() -> URL {
@@ -168,12 +168,12 @@ final class PreviewAuthorizationTests: XCTestCase {
         let first = TatuStore(runner: FakeRunner(), clock: { now }, cache: PreviewCache(dir: dir))
         await first.refresh(.caches)
 
-        now = now.addingTimeInterval(60) // app reaberto 1 min depois
+        now = now.addingTimeInterval(60) // app reopened 1 min later
         let r = FakeRunner()
         let second = TatuStore(runner: r, clock: { now }, cache: PreviewCache(dir: dir))
-        XCTAssertNotNil(second.caches.value, "pinta na hora")
+        XCTAssertNotNil(second.caches.value, "paints right away")
         XCTAssertFalse(second.canAct(.caches))
-        XCTAssertTrue(second.isStale(.caches), "restaurada = re-medir em segundo plano")
+        XCTAssertTrue(second.isStale(.caches), "restored = re-measure in the background")
         await second.perform(.caches)
         XCTAssertFalse(r.anyYes)
     }
@@ -182,13 +182,13 @@ final class PreviewAuthorizationTests: XCTestCase {
         let dir = tempDir()
         let first = TatuStore(runner: FakeRunner(), cache: PreviewCache(dir: dir))
         await first.setPurgeAge(.quarter)
-        let second = TatuStore(runner: FakeRunner(), cache: PreviewCache(dir: dir)) // volta a 7 dias
-        XCTAssertNil(second.projects.value, "prévia de 90 dias não pode aparecer sob 7 dias")
+        let second = TatuStore(runner: FakeRunner(), cache: PreviewCache(dir: dir)) // back to 7 days
+        XCTAssertNil(second.projects.value, "a 90-day preview must not appear under 7 days")
     }
 
     func testOutOfOrderAgeResultsKeepOnlyTheCurrentAge() async {
         let r = FakeRunner()
-        r.delayByAge["90d"] = 300_000_000 // a prévia de 90 dias chega por último
+        r.delayByAge["90d"] = 300_000_000 // the 90-day preview arrives last
         let store = TatuStore(runner: r)
         let slow = Task { await store.setPurgeAge(.quarter) }
         try? await Task.sleep(nanoseconds: 50_000_000)
@@ -196,7 +196,7 @@ final class PreviewAuthorizationTests: XCTestCase {
         await slow.value
         XCTAssertEqual(store.purgeAge, .week)
         XCTAssertEqual(store.projects.args, store.previewArgs(.projects),
-                       "prévia exibida tem que ser da idade atual")
+                       "the displayed preview must be for the current age")
         XCTAssertTrue(store.canAct(.projects))
         XCTAssertEqual(store.actionArgs(.projects).last, "7d")
     }
@@ -206,7 +206,7 @@ final class PreviewAuthorizationTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let seed = TatuStore(runner: FakeRunner(), clock: { now.addingTimeInterval(365 * 86400) },
                              cache: PreviewCache(dir: dir))
-        await seed.refresh(.caches) // grava com data um ano à frente
+        await seed.refresh(.caches) // writes with a date one year ahead
         let store = TatuStore(runner: FakeRunner(), clock: { now }, cache: PreviewCache(dir: dir))
         XCTAssertTrue(store.isStale(.caches))
         XCTAssertFalse(store.canAct(.caches))
@@ -216,15 +216,15 @@ final class PreviewAuthorizationTests: XCTestCase {
         let store = TatuStore(runner: FakeRunner())
         await store.perform(.caches)
         guard case .failed(.caches, let msg) = store.outcome else {
-            return XCTFail("recusa silenciosa: outcome = \(String(describing: store.outcome))")
+            return XCTFail("silent refusal: outcome = \(String(describing: store.outcome))")
         }
-        XCTAssertTrue(msg.contains("prévia"), msg)
+        XCTAssertTrue(msg.contains("preview"), msg)
     }
 }
 
 
-/// ⌘R durante a ação media o estado no MEIO da operação, marcava a prévia
-/// como fresca e a atualização pós-ação era pulada (isLoading).
+/// ⌘R during the action measured the state in the MIDDLE of the operation, marked
+/// the preview as fresh and the post-action refresh was skipped (isLoading).
 @MainActor
 final class RefreshDuringActionTests: XCTestCase {
     func testRefreshIsIgnoredWhileTheSectionActionRuns() async {
@@ -234,10 +234,10 @@ final class RefreshDuringActionTests: XCTestCase {
         await store.refresh(.caches)
         let action = Task { await store.perform(.caches) }
         try? await Task.sleep(nanoseconds: 50_000_000)
-        await store.refresh(.caches) // usuário aperta ⌘R no meio
+        await store.refresh(.caches) // user presses ⌘R midway
         await action.value
         XCTAssertEqual(r.count(["clean", "--dry-run", "--json"]), 2,
-                       "só a prévia inicial e a do fim da ação")
+                       "only the initial preview and the one at the end of the action")
         XCTAssertNotNil(store.caches.actionableAt)
     }
 }

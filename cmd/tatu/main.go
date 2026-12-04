@@ -99,7 +99,7 @@ func noArgs(fs *flag.FlagSet, cmd string) error {
 
 // confirmReal is the real-mode gate (rule 1 / ADR-003) for EVERY destructive
 // command: --dry-run and --yes pass straight through; without a TTY it
-// refuses; on a TTY only an exact "SIM" confirms.
+// refuses; on a TTY only an exact "YES" confirms.
 //
 // preview prints what will be affected IMMEDIATELY before the prompt (rule 1:
 // nobody confirms blind); it returns true if a prompt was shown — the caller
@@ -122,7 +122,7 @@ func confirmGateWithPreview(in io.Reader, tty bool, out io.Writer, cmd, prompt s
 }
 
 // confirmGate is confirmReal with injected input/output. It reads the whole
-// LINE: fmt.Scanln read only the first word, so "SIM junk" used to confirm.
+// LINE: fmt.Scanln read only the first word, so "YES junk" used to confirm.
 func confirmGate(in io.Reader, tty bool, out io.Writer, cmd, prompt string, dryRun, yes bool) error {
 	if dryRun || yes {
 		return nil
@@ -130,9 +130,9 @@ func confirmGate(in io.Reader, tty bool, out io.Writer, cmd, prompt string, dryR
 	if !tty {
 		return fmt.Errorf("%s: real mode requires --yes (or --dry-run for a preview). Review the preview first", cmd)
 	}
-	fmt.Fprintf(out, "%s\nConfirm? [type SIM] ", prompt)
+	fmt.Fprintf(out, "%s\nConfirm? [type YES] ", prompt)
 	line, _ := bufio.NewReader(in).ReadString('\n')
-	if strings.TrimSpace(line) != "SIM" {
+	if strings.TrimSpace(line) != "YES" {
 		return fmt.Errorf("%s: aborted by user", cmd)
 	}
 	return nil

@@ -11,7 +11,7 @@ import (
 )
 
 // Confirmation gate (rule 1 / ADR-003): real mode requires --yes or a
-// typed "SIM" on a TTY. The tests run each destructive command end to end
+// typed "YES" on a TTY. The tests run each destructive command end to end
 // in a temporary HOME and prove that NOTHING is touched without the gate —
 // and that with --yes the action happens (the gate is not decorative).
 
@@ -49,7 +49,7 @@ func stdinPipe(t *testing.T) {
 }
 
 // stdinTTYEmpty: /dev/null is a character device — it passes as a TTY and
-// the answer read is empty (user pressed enter without typing SIM).
+// the answer read is empty (user pressed enter without typing YES).
 func stdinTTYEmpty(t *testing.T) {
 	t.Helper()
 	f, err := os.Open(os.DevNull)
@@ -178,7 +178,7 @@ func TestGateAbortsWithoutSIMOnTTY(t *testing.T) {
 			stdinTTYEmpty(t)
 			err := c.run()
 			if err == nil || !strings.Contains(err.Error(), "aborted") {
-				t.Fatalf("TTY without SIM should abort, err=%v", err)
+				t.Fatalf("TTY without YES should abort, err=%v", err)
 			}
 			mustStay(t, target)
 		})
@@ -246,7 +246,7 @@ func TestStrayArgumentRefusedOnReadOnlyCommands(t *testing.T) {
 }
 
 // Rule 1 (preview before anything): the prompt said "will DELETE the items
-// above" with nothing above — the list only appeared AFTER the SIM.
+// above" with nothing above — the list only appeared AFTER the YES.
 func TestPromptComesAfterTheList(t *testing.T) {
 	marks := map[string]string{
 		"clean":               "User app cache",

@@ -10,6 +10,9 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
   installer output and menu bar app text (ADR-029). Scripts that match
   Portuguese CLI output must be updated. JSON keys, flags and oplog fields
   are unchanged.
+- **Breaking:** the typed confirmation on a TTY is now `YES` instead of `SIM`
+  (exact match of the whole line; anything else, including `SIM`, aborts
+  without deleting). `--yes` is unchanged (ADR-029).
 - Menu bar app: numbers and dates are formatted with `en_US` instead of
   `pt_BR` (for example "14.6 GB", "Nov 19").
 
@@ -66,7 +69,7 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
   whole standard folders) and subfolders of external volumes, and never
   inside a `.app` (ADR-025).
 - Whitelist: execution did not re-read it (an entry added between the preview
-  and the SIM, or a `PlanItem` assembled by an embedder, protected nothing)
+  and the YES, or a `PlanItem` assembled by an embedder, protected nothing)
   and a broken symlink in place of the file counted as "no whitelist". Now
   execution re-reads it and, if unreadable, deletes nothing; a broken
   symlink fails closed.
@@ -76,7 +79,7 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
   (`core.SafeHome`, `ErrUnsafeHome`).
 - CLI: the interactive confirmation came BEFORE the list — `clean` said "will
   DELETE the items above" with nothing above, and `purge`/`--leftovers` only
-  listed after the SIM. Now clean, purge, uninstall (with each leftover of
+  listed after the YES. Now clean, purge, uninstall (with each leftover of
   `--with-data`) and `--leftovers` show what will be affected and only then
   ask for confirmation (rule 1).
 - `purge --older-than` accepted `0s` and negative values (`-24h`), which
@@ -130,14 +133,14 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
   are refused with a cause, and `Execute` revalidates the bundle and each
   leftover against the exact evidence before moving anything (ADR-015).
 - `uninstall`: `Execute` re-checks at the action boundary whether the app
-  started running after the plan (picker/SIM prompt) and whether the plan's
+  started running after the plan (picker/YES prompt) and whether the plan's
   bundle ID and name match the bundle on disk. `uninstall --leftovers`
   revalidates each orphan with the same predicate as the search: a forged
   path, `com.apple.*`, a helper or an app reinstalled since the preview
   stay (also in dry-run).
 - CLI: the confirmation read only the first word (`fmt.Scanln`), so
-  "SIM trash" confirmed. Now the 5 destructive commands use a single
-  gate that requires the line to be exactly `SIM`.
+  "YES trash" confirmed. Now the 5 destructive commands use a single
+  gate that requires the line to be exactly `YES`.
 - `purge`: `core.PurgeRemove` deleted any directory outside the SIP
   prefixes — including the home itself. Now it only accepts a real directory
   named like an artifact (`node_modules`, `target`…), outside `~/Library` and
@@ -337,7 +340,7 @@ Versioning: [SemVer](https://semver.org/). Dates: ISO 8601.
 - Read-only `status` (disk via Statfs, memory via vm_stat).
 - `cmm` CLI: `clean`, `scan`, `status`, `history`, `version` — all with
   stable `--json` output for consumption by the app.
-- Confirmation gate: real cleanup requires `--yes` or typing SIM.
+- Confirmation gate: real cleanup requires `--yes` or typing YES.
 - Menu bar app (SwiftUI MenuBarExtra) consuming the CLI via JSON.
 - Tests: pathguard (allow/block/escape) and vm_stat parser.
 - Safety contract (docs/SAFETY.md) and ADRs (docs/DECISIONS.md).

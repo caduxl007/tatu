@@ -659,15 +659,18 @@ the refusal messages without translating them.
 4. App number and date formatting moved from `pt_BR` to `en_US` (decimal
    point, English month names).
 
+5. The typed confirmation word on a TTY changes from `SIM` to `YES`. The gate
+   is otherwise identical: the whole trimmed line must equal `YES` exactly.
+   `yes`, `Yes`, `Y`, `YES junk` and the old `SIM` all abort, and
+   non-interactive runs still refuse without `--yes`. Wherever ADR-003,
+   ADR-013 and ADR-018 say `SIM`, read `YES`; those ADRs are left as written
+   and this one supersedes them on this point.
 
 **Consequences:** user-visible CLI and app text changed language, which is a
 behavior change recorded in the CHANGELOG. Scripts that grep Portuguese CLI
-output must be updated. Strings asserted by tests were translated together
+output must be updated, and muscle memory for typing `SIM` now aborts
+(safely, with no deletion). Strings asserted by tests were translated together
 with their tests.
-
-**Pending:** the typed confirmation word is still `SIM`. Changing it is a
-behavior change to a safety gate, not a translation, so it needs its own
-decision.
 
 ## Pending (decide before publishing/evolving)
 

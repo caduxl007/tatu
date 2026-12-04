@@ -1,643 +1,688 @@
-# Decisões de Arquitetura (ADR)
+# Architecture Decisions (ADR)
 
-Registro datado de cada decisão significativa. Nova decisão = novo número,
-nunca edite uma antiga (só acrescente "Suplantada por ADR-N").
+A dated record of every significant decision. A new decision gets a new
+number; never edit an old one (only append "Superseded by ADR-N").
 
-## ADR-001 — Go para lib e CLI (2026-11-13)
+## ADR-001 — Go for the lib and CLI (2026-11-13)
 
-**Contexto:** escolha de stack para lib + CLI + menu bar app.
-**Decisão:** lib e CLI em Go (stdlib-only até onde possível); app de menu bar
-em SwiftUI consumindo o CLI via JSON.
-**Por quê:** binário único sem dependências, cross-compilation trivial para
-futuro Windows/Linux, JSON estável como único contrato com a UI (lib + CLI open source,
-app nativo por cima).
-**Alternativas rejeitadas:** Rust (mais rápido, mas FFI/Swift custa mais que
-JSON pipe); Swift puro (acopla lib ao ecossistema Apple).
+**Context:** choosing the stack for lib + CLI + menu bar app.
+**Decision:** lib and CLI in Go (stdlib-only as far as possible); menu bar app
+in SwiftUI consuming the CLI via JSON.
+**Why:** a single binary with no dependencies, trivial cross-compilation for a
+future Windows/Linux, and stable JSON as the only contract with the UI (open
+source lib + CLI, native app on top).
+**Rejected alternatives:** Rust (faster, but FFI/Swift costs more than a
+JSON pipe); pure Swift (couples the lib to the Apple ecosystem).
 
-## ADR-002 — Allowlist de raízes, nunca blocklist (2026-11-13)
+## ADR-002 — Allowlist of roots, never a blocklist (2026-11-13)
 
-**Decisão:** `core.ValidateCleanPath` aceita somente caminhos dentro de
-`AllowedCleanRoots` sob `$HOME`. Tudo mais é recusado.
-**Por quê:** blocklists sempre atrasam uma ameaça; allowlists erram para o
-lado de não fazer nada. Erro seguro > espaço liberado.
+**Decision:** `core.ValidateCleanPath` accepts only paths inside
+`AllowedCleanRoots` under `$HOME`. Everything else is refused.
+**Why:** blocklists always lag behind a threat; allowlists err on the side of
+doing nothing. A safe error beats freed space.
 
-## ADR-003 — Confirmação explícita para limpeza real (2026-11-13)
+## ADR-003 — Explicit confirmation for real cleaning (2026-11-13)
 
-**Decisão:** `cmm clean` real exige `--yes` (não-interativo) ou digitar SIM
-(interativo). Dry-run é sempre livre.
-**Por quê:** o pior bug possível neste domínio é deletar o que o usuário não
-viu. No CLI, o equivalente ao modal de revisão é o
-portão de confirmação. O app de menu bar só envia `--yes` após clique
-explícito em botão de ação pós-preview.
+**Decision:** a real `cmm clean` requires `--yes` (non-interactive) or typing
+SIM (interactive). Dry-run is always free.
+**Why:** the worst possible bug in this domain is deleting what the user did
+not see. In the CLI, the equivalent of the review modal is the confirmation
+gate. The menu bar app only sends `--yes` after an explicit click on an action
+button following the preview.
 
-## ADR-004 — Operations.log JSONL como fonte de verdade (2026-11-13)
+## ADR-004 — Operations.log JSONL as the source of truth (2026-11-13)
 
-**Decisão:** toda ação registra `{time, mode, action, path, bytes, reason}`
-em `~/Library/Logs/clean-my-mac/operations.log`, inclusive recusas e dry-runs.
-**Por quê:** auditoria pós-incidente precisa reconstruir o que aconteceu;
-log falho avisa em vez de falhar silencioso.
+**Decision:** every action records `{time, mode, action, path, bytes, reason}`
+in `~/Library/Logs/clean-my-mac/operations.log`, including refusals and
+dry-runs.
+**Why:** post-incident auditing needs to reconstruct what happened; a failing
+log warns instead of failing silently.
 
-## ADR-005 — Scan com deadline e status explícito (2026-11-13)
+## ADR-005 — Scan with a deadline and explicit status (2026-11-13)
 
-**Decisão:** scans têm budget total (`--budget`, default 30s) e reportam
-`scan_status: complete|partial|unavailable`. Resultado parcial não alimenta
-deleção automática.
-**Por quê:** scan travado em mount de rede/cloud é o caso clássico de UI
-congelada; e tamanho parcial lido como completo leva a estimativas falsas.
+**Decision:** scans have a total budget (`--budget`, default 30s) and report
+`scan_status: complete|partial|unavailable`. A partial result does not feed
+automatic deletion.
+**Why:** a scan stuck on a network/cloud mount is the classic cause of a
+frozen UI; and a partial size read as complete leads to false estimates.
 
-## ADR-006 — Sem dependências externas enquanto possível (2026-11-13)
+## ADR-006 — No external dependencies where possible (2026-11-13)
 
-**Decisão:** lib usa só stdlib (`syscall.Statfs`, `vm_stat` via exec).
-**Por quê:** supply-chain: menos deps = menos vetores. Quando uma dep se
-tornar necessária (ex.: gopsutil), entra por ADR própria com pin de versão.
+**Decision:** the lib uses only the stdlib (`syscall.Statfs`, `vm_stat` via exec).
+**Why:** supply chain: fewer deps = fewer vectors. When a dependency becomes
+necessary (e.g. gopsutil), it comes in through its own ADR with a pinned
+version.
 
-## ADR-007 — Resolução de caminhos: ancestral existente mais próximo (2026-11-13)
+## ADR-007 — Path resolution: nearest existing ancestor (2026-11-13)
 
-**Decisão:** `resolve()` no pathguard resolve symlinks do ancestral existente
-mais próximo quando o caminho final não existe, e reapensa o restante.
-**Por quê:** no macOS `/var` é symlink para `/private/var`; um target legítimo
-ainda não criado sob o `$HOME` real (que vive em `/var/folders/...` em testes)
-ficava com prefixo não resolvido e era recusado por comparação de strings.
-**Consequência:** comparação de caminhos sempre ocorre em espaço resolvido,
-existente ou não. Achado pelos próprios testes do funil (fase 1) — exemplo
-de por que a cobertura da camada de deleção vem antes de qualquer feature.
+**Decision:** `resolve()` in the pathguard resolves symlinks of the nearest
+existing ancestor when the final path does not exist, and re-appends the
+remainder.
+**Why:** on macOS `/var` is a symlink to `/private/var`; a legitimate target
+not yet created under the real `$HOME` (which lives in `/var/folders/...` in
+tests) kept an unresolved prefix and was refused by string comparison.
+**Consequence:** path comparison always happens in resolved space, whether the
+path exists or not. Found by the funnel's own tests (phase 1) — an example of
+why coverage of the deletion layer comes before any feature.
 
-## ADR-008 — Whitelist do usuário: fail-closed e sobreposição total (2026-11-13)
+## ADR-008 — User whitelist: fail-closed and total overlap (2026-11-13)
 
-**Decisão:** whitelist em `~/.config/cmm/whitelist`. (a) O carregamento
-acontece DENTRO de `clean.Plan` — CLI, app ou qualquer consumidor que tente
-limpar passa pela mesma trava; (b) arquivo existente mas ilegível ou com
-linha inválida = erro e aborto da limpeza (fail-closed: nunca se roda
-"sem a whitelist"); (c)
-qualquer sobreposição entre entrada e target (target sob entrada, entrada
-sob target) protege o target inteiro.
-**Por quê:** (a) segurança que mora só no CLI é bypassável; (b) seguir sem
-a whitelist transforma "proteção corrompida" em "proteção inexistente";
-(c) não existe limpeza parcial de diretório na v1 — entre apagar um
-subdiretório protegido por engano e manter o target inteiro, o custo
-assimétrico manda manter.
-**Trade-off aceito:** usuário que quer limpar `~/Library/Caches/BigApp`
-exceto `keep/` não consegue na v1. Fica registrado como pendência
-(limpeza com exclusões), a ser feita só com testes de deleção seletiva.
+**Decision:** whitelist at `~/.config/cmm/whitelist`. (a) Loading happens
+INSIDE `clean.Plan` — the CLI, the app or any consumer that tries to clean
+goes through the same lock; (b) a file that exists but is unreadable or has an
+invalid line = error and the cleaning is aborted (fail-closed: it never runs
+"without the whitelist"); (c) any overlap between an entry and a target
+(target under entry, entry under target) protects the whole target.
+**Why:** (a) safety that lives only in the CLI can be bypassed; (b) proceeding
+without the whitelist turns "corrupted protection" into "nonexistent
+protection"; (c) there is no partial directory cleaning in v1 — between
+deleting a protected subdirectory by mistake and keeping the whole target, the
+asymmetric cost says keep.
+**Accepted trade-off:** a user who wants to clean `~/Library/Caches/BigApp`
+except `keep/` cannot do so in v1. Recorded as a pending item (cleaning with
+exclusions), to be built only with selective-deletion tests.
 
-## ADR-009 — Targets por app, reivindicação de subtree e o caso Ollama (2026-11-13)
+## ADR-009 — Per-app targets, subtree claims and the Ollama case (2026-11-13)
 
-**Contexto:** fase 3 (targets por app). Mapeamento real da máquina-alvo:
+**Context:** phase 3 (per-app targets). Real mapping of the target machine:
 Yarn 14G, Ollama 4.4G, pnpm store 4.1G, Playwright 2.1G, Arc 1.5G, Chrome 636M.
 
-**Decisões:**
-1. **Reivindicação de subtree.** Target específico possui seu caminho;
-   o target amplo (`~/Library/Caches`) mede e limpa EXCLUINDO subtrees com
-   dono. Sem isso: total inflado por dupla contagem e o amplo deletaria o
-   que o específico acabou de limpar (ordem indefinida).
-2. **Novas raízes allowlist**: `~/Library/pnpm` e `~/Library/Developer/Xcode`.
-   Estreitar por target (ex.: só DerivedData) foi considerado; rejeitado
-   porque a allowlist valida *superfície*, os *targets* definem o que roda.
-   Archives do Xcode sob a mesma raiz nunca viram target.
-3. **Ollama models recusado por design.** Modelos em `~/.ollama/models`
-   são downloads intencionais do usuário (dado autoral), não cache
-   rebuildável. Nem target, nem raiz allowlist. Filtro aplicado:
-   "dado rebuildável, descartável ou com evidência exata?" — não.
-4. **Priorização empírica.** Targets novos entram pelo tamanho medido em
-   máquinas reais, não pelo palpite do mantenedor.
+**Decisions:**
+1. **Subtree claims.** A specific target owns its path; the broad target
+   (`~/Library/Caches`) measures and cleans EXCLUDING subtrees that have an
+   owner. Without this: the total is inflated by double counting and the broad
+   target would delete what the specific one just cleaned (undefined order).
+2. **New allowlist roots**: `~/Library/pnpm` and `~/Library/Developer/Xcode`.
+   Narrowing per target (e.g. only DerivedData) was considered; rejected
+   because the allowlist validates *surface*, while the *targets* define what
+   runs. Xcode Archives under the same root never become a target.
+3. **Ollama models refused by design.** Models in `~/.ollama/models` are
+   intentional user downloads (user-authored data), not a rebuildable cache.
+   Neither a target nor an allowlist root. Filter applied: "rebuildable,
+   disposable data, or backed by exact evidence?" — no.
+4. **Empirical prioritization.** New targets enter by size measured on real
+   machines, not by the maintainer's guess.
 
-## ADR-010 — Uninstall: evidência exata, tudo reversível, dados por opt-in (2026-11-13)
+## ADR-010 — Uninstall: exact evidence, everything reversible, data by opt-in (2026-11-13)
 
-**Decisões:**
-1. **Matching exato.** Leftovers casam por igualdade de bundle ID (ex.:
-   `Caches/io.cadu.faketool`, `Preferences/<id>.plist`) ou igualdade do nome
-   do app (Application Support, Logs). Vizinhos com prefixo comum
-   (`<id>.beta`, `<id>.helper`) NÃO casam. Regra anti-erro do domínio:
-   vendor-prefix/glob em leftover já deletou dados de apps irmãos.
-2. **Tudo para a Lixeira.** Uninstall não tem modo permanente v1 —
-   reversibilidade máxima para a ação de maior risco.
-3. **Dados pessoais por opt-in.** Prefs/Application Support ficam por padrão;
-   `--with-data` remove (para a Lixeira). Preview + opt-in explícito.
-4. **App rodando = recusa.** `pgrep -x --` (match literal exato): o bundle
-   controla `CFBundleExecutable`, e ERE não-escapado casa qualquer coisa.
-5. **Group Containers fora do escopo v1.** São compartilhados entre apps
-   do mesmo TeamID; sem verificação de titularidade, não tocar.
-6. **Info.plist via `plutil -convert xml1` + decoder XML sequencial.**
-   A saída de `plutil -p` não é API estável (booleans mudam entre versões
-   do macOS, aninhamento invisível).
+**Decisions:**
+1. **Exact matching.** Leftovers match by equality of bundle ID (e.g.
+   `Caches/io.cadu.faketool`, `Preferences/<id>.plist`) or equality of the app
+   name (Application Support, Logs). Neighbors sharing a common prefix
+   (`<id>.beta`, `<id>.helper`) do NOT match. Domain anti-error rule:
+   vendor-prefix/glob matching on leftovers has already deleted data of sibling
+   apps.
+2. **Everything goes to the Trash.** Uninstall has no permanent mode in v1 —
+   maximum reversibility for the highest-risk action.
+3. **Personal data by opt-in.** Prefs/Application Support stay by default;
+   `--with-data` removes them (to the Trash). Preview + explicit opt-in.
+4. **Running app = refusal.** `pgrep -x --` (exact literal match): the bundle
+   controls `CFBundleExecutable`, and an unescaped ERE matches anything.
+5. **Group Containers out of scope for v1.** They are shared among apps of the
+   same TeamID; without ownership verification, do not touch.
+6. **Info.plist via `plutil -convert xml1` + sequential XML decoder.**
+   The output of `plutil -p` is not a stable API (booleans change between
+   macOS versions, nesting is invisible).
 
-## ADR-011 — Regras de idade, purge de artifacts e UX animada (2026-11-13)
+## ADR-011 — Age rules, artifact purge and animated UX (2026-11-13)
 
-**Contexto:** usuário quer configurar janelas de idade ("node_modules parado
-há X dias") e feedback de terminal rico (ver onde varre, o que vai).
+**Context:** the user wants to configure age windows ("node_modules idle for
+X days") and rich terminal feedback (see where it scans, what will go).
 
-**Decisões:**
-1. **Idade = atividade mais recente dentro do subtree** (`scan.Entry.ModTime`),
-   não mtime do diretório (git/builds tocam mtimes). Testes travam isso.
-2. **Predicado compartilhado.** Preview e deleção usam `childEligible`;
-   no limite da deleção a idade é RE-checada (o que ativou entre preview e
-   execução fica). Regra: probe e ação com o mesmo padrão.
-3. **Purge é superfície separada do clean.** Artifacts de projeto vivem fora
-   de AllowedCleanRoots (são locais de trabalho do usuário); a proteção
-   vem de: idade default 7d, `.git` aninhado, chaves de deploy
-   (id_rsa/id_ed25519/*.pem/*.key), idade não verificável = não elegível,
-   `--yes` explícito. A deleção física mora em `core.PurgeRemove` —
-   funil central com oplog, honrando a regra 1 do funil.
-4. **`build`/`dist` só entram por causa dessas proteções** — podem conter
-   arquivo autoral; sem verificação de proteção, não seriam targets.
-5. **Raízes configuráveis**: `~/.config/cmm/purge_roots` substitui defaults
-   (~/Projects, ~/GitHub, ~/dev, ~/src, ~/code, ~/www); ilegível = aborto.
-6. **UX animada é camada, não domínio.** `internal/ui` (spinner TTY-aware,
-   seções ➤, cores) só emite em TTY; pipe/JSON continua limpo e estável.
-   Spinner escreve em stderr para stdout permanecer pipe-ável.
+**Decisions:**
+1. **Age = most recent activity inside the subtree** (`scan.Entry.ModTime`),
+   not the directory's mtime (git/builds touch mtimes). Tests lock this in.
+2. **Shared predicate.** Preview and deletion use `childEligible`; at the
+   deletion boundary the age is RE-checked (whatever became active between
+   preview and execution stays). Rule: probe and action with the same pattern.
+3. **Purge is a surface separate from clean.** Project artifacts live outside
+   AllowedCleanRoots (they are the user's work locations); protection comes
+   from: default age 7d, nested `.git`, deploy keys
+   (id_rsa/id_ed25519/*.pem/*.key), unverifiable age = not eligible, explicit
+   `--yes`. Physical deletion lives in `core.PurgeRemove` — a central funnel
+   with oplog, honoring funnel rule 1.
+4. **`build`/`dist` only get in because of these protections** — they may
+   contain user-authored files; without the protection checks, they would not
+   be targets.
+5. **Configurable roots**: `~/.config/cmm/purge_roots` replaces the defaults
+   (~/Projects, ~/GitHub, ~/dev, ~/src, ~/code, ~/www); unreadable = abort.
+6. **Animated UX is a layer, not the domain.** `internal/ui` (TTY-aware
+   spinner, ➤ sections, colors) only emits on a TTY; pipe/JSON stays clean
+   and stable. The spinner writes to stderr so stdout remains pipeable.
 
-## ADR-012 — Renomear o projeto para tatu (2026-11-13)
+## ADR-012 — Rename the project to tatu (2026-11-13)
 
-**Contexto:** "clean-my-mac" é descritivo, mas genérico e próximo da marca
-CleanMyMac. O tatu é o bicho brasileiro que cava — nome curto,
-memorável e livre no Homebrew. `tatu` estava livre no Homebrew e sem CLI
-homônimo relevante no GitHub.
+**Context:** "clean-my-mac" is descriptive, but generic and close to the
+CleanMyMac brand. The tatu (armadillo) is the Brazilian animal that digs — a
+short, memorable name, free on Homebrew. `tatu` was free on Homebrew and had
+no relevant homonymous CLI on GitHub.
 
-**Decisão:** o projeto, o binário e o módulo passam a se chamar `tatu`
-(`github.com/cadu/tatu`, `cmd/tatu`). Caminhos em disco:
-`~/.config/tatu/whitelist`, `~/.config/tatu/purge_roots` e
-`~/Library/Logs/tatu/operations.log`. Este ADR substitui os nomes `cmm`,
-`~/.config/cmm/…` e `~/Library/Logs/clean-my-mac/…` citados nos ADRs
-003, 004, 008 e 011; as decisões desses ADRs continuam valendo.
+**Decision:** the project, the binary and the module are now called `tatu`
+(`github.com/cadu/tatu`, `cmd/tatu`). On-disk paths:
+`~/.config/tatu/whitelist`, `~/.config/tatu/purge_roots` and
+`~/Library/Logs/tatu/operations.log`. This ADR replaces the names `cmm`,
+`~/.config/cmm/…` and `~/Library/Logs/clean-my-mac/…` cited in ADRs
+003, 004, 008 and 011; the decisions in those ADRs remain in force.
 
-**Trade-off:** não há fallback nem recusa para os caminhos antigos porque
-ainda não existiam usuários. Se houvesse, trocar o caminho da whitelist sem
-aviso faria a proteção sumir em silêncio (regra 11) — qualquer rename
-futuro de caminho de config exige recusa fail-closed quando o caminho
-antigo existir.
+**Trade-off:** there is no fallback or refusal for the old paths because no
+users existed yet. If there were, changing the whitelist path without notice
+would make the protection silently disappear (rule 11) — any future rename of
+a config path requires a fail-closed refusal when the old path exists.
 
-## ADR-013 — Uninstall interativo, batch e leftovers órfãos (2026-11-13)
+## ADR-013 — Interactive uninstall, batch and orphan leftovers (2026-11-13)
 
-**Contexto:** elevar o uninstall ao nível do fluxo interativo de apps
-concorrentes: seleção múltipla de apps, execução em batch e limpeza de
-leftovers de apps já desinstalados.
+**Context:** raise uninstall to the level of the interactive flow of competing
+apps: multi-select of apps, batch execution and cleanup of leftovers from apps
+already uninstalled.
 
-**Decisões:**
-1. **Picker interativo** (`tatu uninstall` sem flags): multi-seleção com
-   busca (ui.Select, stdlib-only, raw mode via `stty`). Sem TTY → recusa
-   com causa e próxima ação; batch programático usa `--bundle`/`--json`.
-   Apps rodando aparecem desabilitados com motivo.
-2. **Sibling guard.** Com `--with-data`, se outra cópia do mesmo bundle ID
-   continua instalada, os dados pessoais FICAM (nota explícita no
-   resultado). Dado compartilhado não é removido por decisão de um app só.
-3. **Órfãos (`uninstall --leftovers`)**: candidatos = nomes bundle-ID
-   (≥3 labels) nas raízes conhecidas que não estão instalados. Guardas
-   contra falso positivo, todos fechando para NÃO deletar:
-   (a) `com.apple.*` nunca; (b) helper/updater/launcher/xpc/service… não é
-   bundle principal; (c) **installed-prefix guard**: candidato cujo nome
-   tem um bundle instalado como prefixo em fronteira de label
-   (`com.microsoft.VSCode.ShipIt` vs `com.microsoft.VSCode` instalado)
-   fica — prefixo usado para RECUSAR, nunca para deletar; (d) matching
-   exato de nome. Achado em smoke real: os falsos positivos acima
-   existiam na primeira versão e caíram de 85 para 43 candidatos.
-4. Remoção de órfão é SEMPRE via Lixeira, com `--yes`/SIM e oplog.
+**Decisions:**
+1. **Interactive picker** (`tatu uninstall` without flags): multi-select with
+   search (ui.Select, stdlib-only, raw mode via `stty`). Without a TTY →
+   refusal with cause and next action; programmatic batch uses
+   `--bundle`/`--json`. Running apps appear disabled with the reason.
+2. **Sibling guard.** With `--with-data`, if another copy of the same bundle ID
+   is still installed, the personal data STAYS (explicit note in the result).
+   Shared data is not removed on the decision of a single app.
+3. **Orphans (`uninstall --leftovers`)**: candidates = bundle-ID names
+   (≥3 labels) in the known roots that are not installed. Guards against false
+   positives, all closing toward NOT deleting:
+   (a) `com.apple.*` never; (b) helper/updater/launcher/xpc/service… is not a
+   main bundle; (c) **installed-prefix guard**: a candidate whose name has an
+   installed bundle as a prefix on a label boundary
+   (`com.microsoft.VSCode.ShipIt` vs installed `com.microsoft.VSCode`)
+   stays — the prefix is used to REFUSE, never to delete; (d) exact name
+   matching. Found in a real smoke run: the false positives above existed in
+   the first version and dropped the candidates from 85 to 43.
+4. Orphan removal ALWAYS goes via the Trash, with `--yes`/SIM and oplog.
 
-## ADR-014 — Layout de lib pública: pacotes importáveis com invariantes internas (2026-11-13)
+## ADR-014 — Public lib layout: importable packages with internal invariants (2026-11-13)
 
-**Contexto:** o projeto nasceu CLI-first com tudo em `internal/`. O objetivo
-de longo prazo é ser lib embutível (app de menu bar, ferramentas de
-terceiros).
+**Context:** the project was born CLI-first with everything in `internal/`. The
+long-term goal is to be an embeddable lib (menu bar app, third-party tools).
 
-**Decisões:**
-1. **Pacotes top-level importáveis** (`github.com/cadu/tatu/{core,clean,
-   scan,status,uninstall,purge,ui}`); o CLI é só mais um consumidor.
-2. **API de lib de verdade:** `context.Context` em toda operação longa
-   (parcial honesto ao cancelar); injeção sem ambiente — `Options.HomeDir`/
-   `WhitelistPath` (clean), `DiscoverRoots` (purge), `ListAppsInRoots`
-   (uninstall), `core.NewOpLogAt`; sentinelas para tratamento
-   (`ErrWhitelistUnreadable`, `ErrRootsUnreadable`, `ErrAppNotFound`,
-   `ErrProtectedPath`) com `%w`.
-3. **As invariantes NÃO migram para o consumidor.** Whitelist fail-closed
-   continua dentro de `clean.Plan`; funil de deleção continua em `core`.
-   Embutidor ganha poder sem ganhar bypass — é o diferencial da lib e
-   quebrar isso é breaking change de contrato, não refactor.
-4. **Docs como API:** `doc.go` por pacote + examples executáveis
-   (`example_test.go`) — o godoc é a fronteira pública; o que não está
-   documentado lá não é contrato.
-5. v0.x = API instável; primeiro corte estável v1.0.0 com SemVer estrito
-   por tags de módulo.
+**Decisions:**
+1. **Importable top-level packages** (`github.com/cadu/tatu/{core,clean,
+   scan,status,uninstall,purge,ui}`); the CLI is just another consumer.
+2. **A real lib API:** `context.Context` on every long operation (honest
+   partial result on cancellation); environment-free injection —
+   `Options.HomeDir`/`WhitelistPath` (clean), `DiscoverRoots` (purge),
+   `ListAppsInRoots` (uninstall), `core.NewOpLogAt`; sentinel errors for
+   handling (`ErrWhitelistUnreadable`, `ErrRootsUnreadable`, `ErrAppNotFound`,
+   `ErrProtectedPath`) with `%w`.
+3. **The invariants do NOT migrate to the consumer.** The fail-closed
+   whitelist stays inside `clean.Plan`; the deletion funnel stays in `core`.
+   The embedder gains power without gaining a bypass — this is the lib's
+   differentiator, and breaking it is a breaking contract change, not a
+   refactor.
+4. **Docs as API:** `doc.go` per package + executable examples
+   (`example_test.go`) — godoc is the public boundary; what is not documented
+   there is not a contract.
+5. v0.x = unstable API; first stable cut v1.0.0 with strict SemVer via module
+   tags.
 
-## ADR-015 — Incidente: path traversal em leftovers do uninstall (2026-11-19)
+## ADR-015 — Incident: path traversal in uninstall leftovers (2026-11-19)
 
-**Falha:** bundle ID (`CFBundleIdentifier` do Info.plist) e nome do app
-(nome do arquivo `.app`) — dados controlados por QUEM FEZ o app — viravam
-nome de arquivo via `filepath.Join(home, "Library/<raiz>", <id|nome>)` sem
-validação. `Join` limpa `..`: um bundle ID `../../Documents` fazia
-`tatu uninstall --with-data` mandar **~/Documents inteiro para a Lixeira**;
-um bundle chamado `...app` (nome `..`) apontava para `~/Library`; `.app`
-(nome vazio) para `Application Support`/`Caches`/`Logs` inteiros.
-Reproduzido em teste hermético antes da correção. Reversível (Lixeira),
-mas o matching "exato" do ADR-010 era exato só para entradas bem-formadas.
+**Failure:** bundle ID (`CFBundleIdentifier` from Info.plist) and app name
+(the `.app` file name) — data controlled by WHOEVER MADE THE APP — became a
+file name via `filepath.Join(home, "Library/<root>", <id|name>)` without
+validation. `Join` cleans `..`: a bundle ID `../../Documents` made
+`tatu uninstall --with-data` send **the entire ~/Documents to the Trash**; a
+bundle named `...app` (name `..`) pointed to `~/Library`; `.app` (empty name)
+to the entire `Application Support`/`Caches`/`Logs`. Reproduced in a hermetic
+test before the fix. Reversible (Trash), but the "exact" matching of ADR-010
+was exact only for well-formed inputs.
 
-**Camada que deveria ter pego:** o funil. `uninstall.Execute` confiava no
-`Plan` recebido — ao contrário do `clean.Execute` (ADR-014), não
-revalidava nada no limite da ação, e `core.MoveToTrash` não valida
-caminho (o bundle vive fora de `AllowedCleanRoots`).
+**Layer that should have caught it:** the funnel. `uninstall.Execute` trusted
+the `Plan` it received — unlike `clean.Execute` (ADR-014), it did not
+revalidate anything at the action boundary, and `core.MoveToTrash` does not
+validate paths (the bundle lives outside `AllowedCleanRoots`).
 
-**Decisões:**
-1. **Dado do app nunca vira caminho sem ser UM componente.** Bundle ID e
-   nome precisam ser não-vazios, diferentes de `.`/`..` e sem `/` nem NUL
-   (`safeComponent`). Inseguro → plano recusado com causa e próxima ação
-   (remover pelo Finder) e nenhum leftover candidato. Recusar o app
-   inteiro (e não só os dados) é o lado fail-closed: o bundle de um app
-   com metadados hostis não merece o fluxo automático.
-2. **Revalidação no limite da ação** (`validateForExecute`), antes de
-   mover qualquer coisa: o bundle é filho direto de `AppsRoots` em caminho
-   limpo, e cada leftover pertence ao conjunto de evidência exata do
-   próprio app (`candidatePaths`, a MESMA fonte do plano). `Plan` montado à
-   mão por um embutidor não escapa.
-3. Regra 12 no `docs/SAFETY.md`.
+**Decisions:**
+1. **App data never becomes a path unless it is ONE component.** Bundle ID and
+   name must be non-empty, different from `.`/`..`, and contain no `/` or NUL
+   (`safeComponent`). Unsafe → plan refused with cause and next action
+   (remove via Finder) and no candidate leftover. Refusing the whole app (and
+   not just the data) is the fail-closed side: the bundle of an app with
+   hostile metadata does not deserve the automatic flow.
+2. **Revalidation at the action boundary** (`validateForExecute`), before
+   moving anything: the bundle is a direct child of `AppsRoots` on a clean
+   path, and each leftover belongs to the app's own exact-evidence set
+   (`candidatePaths`, the SAME source as the plan). A `Plan` built by hand by
+   an embedder does not escape.
+3. Rule 12 in `docs/SAFETY.md`.
 
-**Testes que travam:** `uninstall/traversal_test.go` — bundle IDs e nomes
-hostis recusados com `~/Documents` intacto; leftover e app path forjados
-recusados por `Execute` sem mover nem o bundle.
+**Tests that lock it in:** `uninstall/traversal_test.go` — hostile bundle IDs
+and names refused with `~/Documents` intact; forged leftover and app path
+refused by `Execute` without moving even the bundle.
 
-**Fora deste ADR (pendente):** `Execute` ainda não re-checa se o app
-passou a rodar entre o plano e a confirmação; `ExecuteOrphans` e
-`core.PurgeRemove` também confiam no que recebem.
+**Outside this ADR (pending):** `Execute` still does not re-check whether the
+app started running between the plan and the confirmation; `ExecuteOrphans`
+and `core.PurgeRemove` also trust what they receive.
 
-## ADR-016 — Funil do purge decide sozinho o que nunca é artifact (2026-11-19)
+## ADR-016 — The purge funnel decides on its own what is never an artifact (2026-11-19)
 
-**Contexto:** `core.PurgeRemove` apaga PERMANENTEMENTE e, por ADR-011,
-fica fora de `AllowedCleanRoots`. A única guarda própria era recusar
-vazio, `/` e prefixos SIP — reproduzido em teste: `core.PurgeRemove(home)`
-apagava o home inteiro, e o pai dele também. `purge.Execute` confiava no
-`Artifact` recebido (público, montável à mão) e engolia erros sem oplog.
-E `purge_roots` aceitava qualquer linha: com `~`, o walk (profundidade 6)
-desce em `~/Library` e `~/Documents`, onde `build`/`dist`/`vendor` são
-dado de app ou do usuário.
+**Context:** `core.PurgeRemove` deletes PERMANENTLY and, per ADR-011, sits
+outside `AllowedCleanRoots`. Its only own guard was refusing empty, `/` and
+SIP prefixes — reproduced in a test: `core.PurgeRemove(home)` deleted the
+entire home, and its parent too. `purge.Execute` trusted the `Artifact` it
+received (public, hand-buildable) and swallowed errors without oplog. And
+`purge_roots` accepted any line: with `~`, the walk (depth 6) descends into
+`~/Library` and `~/Documents`, where `build`/`dist`/`vendor` are app or user
+data.
 
-**Decisões:**
-1. **O funil tem a lista de nomes.** `core.PurgeArtifactNames` é a única
-   lista que `PurgeRemove` aceita; `purge.Artifacts` vira só a lista de
-   descoberta. Acrescentar nome na descoberta muda o que aparece, não o
-   que pode ser apagado.
-2. **`PurgeRemove` exige:** caminho absoluto e canônico; nome de
-   artifact; diretório REAL (symlink com nome de artifact é recusado, não
-   seguido); local real (pai resolvido) fora de prefixo SIP, fora de
-   `~/Library` e que não seja o home nem ancestral dele. Sem HOME → recusa.
-3. **Raízes validadas (`core.ValidatePurgeRoot`)**: `/`, home, ancestral
-   do home, `~/Library…`, relativa e SIP são recusadas. Uma linha ruim
-   aborta o purge inteiro (`ErrUnsafeRoot`) — mesma regra fail-closed da
-   whitelist (ADR-008): nada de "escaneia o resto". `~` deixa de ser raiz
-   válida de propósito; o usuário lista as pastas de projetos.
-4. **`Execute` revalida e registra.** Só apaga artifact estritamente sob
-   as raízes ativas (`ExecuteRoots` para quem descobriu com
-   `DiscoverRoots`), re-inspeciona e passa pelo funil; cada recusa vira
-   linha `skipped` no oplog (regra 9), em vez de `continue` mudo.
+**Decisions:**
+1. **The funnel holds the list of names.** `core.PurgeArtifactNames` is the
+   only list `PurgeRemove` accepts; `purge.Artifacts` becomes just the
+   discovery list. Adding a name to discovery changes what shows up, not what
+   can be deleted.
+2. **`PurgeRemove` requires:** an absolute, canonical path; an artifact name;
+   a REAL directory (a symlink with an artifact name is refused, not
+   followed); a real location (resolved parent) outside SIP prefixes, outside
+   `~/Library`, and that is neither the home nor an ancestor of it. No HOME →
+   refusal.
+3. **Validated roots (`core.ValidatePurgeRoot`)**: `/`, home, ancestor of the
+   home, `~/Library…`, relative and SIP are refused. One bad line aborts the
+   whole purge (`ErrUnsafeRoot`) — the same fail-closed rule as the whitelist
+   (ADR-008): no "scan the rest". `~` is deliberately no longer a valid root;
+   the user lists the project folders.
+4. **`Execute` revalidates and records.** It only deletes artifacts strictly
+   under the active roots (`ExecuteRoots` for those who discovered with
+   `DiscoverRoots`), re-inspects and goes through the funnel; each refusal
+   becomes a `skipped` line in the oplog (rule 9), instead of a silent
+   `continue`.
 
-**Testes que travam:** `core/purge_test.go` (home, pai do home,
-`~/Library/…/build`, `src`, symlink `node_modules`→`~/Documents`, relativo,
-`..`), `purge/purge_test.go` (raízes inseguras, artifacts forjados,
-`ExecuteRoots` vs raízes do config). Smoke real: mesmos 82 artifacts
-descobertos antes/depois e 0 recusas do funil nos 79 elegíveis.
+**Tests that lock it in:** `core/purge_test.go` (home, home's parent,
+`~/Library/…/build`, `src`, `node_modules` symlink → `~/Documents`, relative,
+`..`), `purge/purge_test.go` (unsafe roots, forged artifacts, `ExecuteRoots`
+vs config roots). Real smoke: the same 82 artifacts discovered before/after
+and 0 funnel refusals among the 79 eligible.
 
-**Pendente:** artifact versionado no git do projeto pai (ex.: `dist/`
-commitado em GitHub Actions) ainda é elegível — `.git` só protege repo
-ANINHADO.
+**Pending:** an artifact versioned in the parent project's git (e.g. `dist/`
+committed by GitHub Actions) is still eligible — `.git` only protects a NESTED
+repo.
 
-## ADR-017 — Purge protege artifact versionado no repo pai (2026-11-19)
+## ADR-017 — Purge protects artifacts versioned in the parent repo (2026-11-19)
 
-**Contexto:** pendente do ADR-016. A proteção `.git` do ADR-011 só olha
-DENTRO do artifact (repo aninhado). `dist/` commitado (GitHub Actions em
-JS publicam o bundle no repo), `vendor/` commitado (Go) ou `build/` com
-script autoral versionado eram elegíveis e apagados permanentemente.
-Recuperáveis com `git checkout`, mas só se o usuário perceber — e
-alterações locais não commitadas nesses arquivos se perdiam.
+**Context:** pending item from ADR-016. The `.git` protection of ADR-011 only
+looks INSIDE the artifact (nested repo). A committed `dist/` (JS GitHub
+Actions publish the bundle in the repo), a committed `vendor/` (Go), or a
+`build/` with a versioned authored script were eligible and permanently
+deleted. Recoverable with `git checkout`, but only if the user notices — and
+uncommitted local changes to those files were lost.
 
-**Decisões:**
-1. Se existe repo acima do artifact (`.git` diretório ou arquivo, subindo
-   até `/`), `git -C <pai> ls-files -z -- <artifact>`; qualquer arquivo
-   versionado → protegido ("contains files tracked by git").
-2. **Fail-closed:** git ausente, erro (ex.: `dubious ownership`) ou mais
-   de 10s → protegido como "git tracking unverifiable". Sem repo acima,
-   não há consulta.
-3. Leitura pura: `GIT_OPTIONAL_LOCKS=0` (não reescreve o index).
-4. Mora em `inspectArtifact`, então preview e a re-inspeção do `Execute`
-   usam a mesma regra — versionado entre preview e ação também fica.
-5. Depende do binário `git` (como `plutil`/`ps`): não é dependência Go,
-   não fere o ADR-006.
+**Decisions:**
+1. If a repo exists above the artifact (`.git` directory or file, walking up
+   to `/`), `git -C <parent> ls-files -z -- <artifact>`; any versioned file →
+   protected ("contains files tracked by git").
+2. **Fail-closed:** git missing, an error (e.g. `dubious ownership`) or more
+   than 10s → protected as "git tracking unverifiable". With no repo above,
+   there is no query.
+3. Pure read: `GIT_OPTIONAL_LOCKS=0` (does not rewrite the index).
+4. It lives in `inspectArtifact`, so preview and the re-inspection in
+   `Execute` use the same rule — versioned between preview and action also
+   stays.
+5. Depends on the `git` binary (like `plutil`/`ps`): it is not a Go
+   dependency, so it does not violate ADR-006.
 
-**Testes que travam:** `purge/purge_test.go` — `dist` commitado protegido
-e `node_modules` ignorado elegível no mesmo repo; `dist` adicionado ao
-index depois do preview não é apagado. Smoke real: 79 elegíveis antes e
-depois, sem custo de tempo mensurável.
+**Tests that lock it in:** `purge/purge_test.go` — committed `dist` protected
+and ignored `node_modules` eligible in the same repo; `dist` added to the
+index after the preview is not deleted. Real smoke: 79 eligible before and
+after, with no measurable time cost.
 
-## ADR-018 — App de menu bar: três superfícies, ação só com prévia fresca (2026-11-19)
+## ADR-018 — Menu bar app: three surfaces, action only with a fresh preview (2026-11-19)
 
-**Contexto:** o app só fazia `clean`, re-medindo tudo a cada abertura
-(`clean --dry-run` leva ~45 s numa máquina dev real) e confirmando com um
-`confirmationDialog` sem relação de tempo com a prévia. O redesign leva
-`purge` e `uninstall --leftovers` para o app.
+**Context:** the app only did `clean`, re-measuring everything on every open
+(`clean --dry-run` takes ~45 s on a real dev machine) and confirming with a
+`confirmationDialog` unrelated in time to the preview. The redesign brings
+`purge` and `uninstall --leftovers` to the app.
 
-**Decisões:**
-1. **O app continua sem deletar nada**: chama o CLI, que mantém todos os
-   guardas (ADR-010/011/016/017). Ações no app = `clean --yes`,
+**Decisions:**
+1. **The app still deletes nothing itself**: it calls the CLI, which keeps all
+   the guards (ADR-010/011/016/017). Actions in the app = `clean --yes`,
    `purge --yes --older-than X`, `uninstall --leftovers --yes`.
-2. **Ação só com prévia FRESCA (< 5 min)** e confirmação inline em dois
-   passos. O CLI re-descobre no momento de agir; uma prévia de meia hora
-   não é o que o usuário está aprovando. Prévia velha → o botão vira
-   "Atualizar prévia". Regra na store (`TatuStore.canAct`), testada com
-   mutação (`StoreTests`).
-3. **Confirmar arma após 0,6 s** (duplo clique não atravessa) e expira em
-   10 s; mudar a prévia cancela a confirmação em aberto.
-4. **Prévias em cache** (memória + `~/Library/Caches/TatuBar/previews`)
-   pintam a UI na hora; vindas do disco são velhas por definição, então
-   re-medem e nunca autorizam ação. Re-medição só passados 10 min.
-5. **Processo do CLI com stdin NÃO-TTY e fechado**: se um comando sair sem
-   `--yes`/`--dry-run`, o portão do CLI recusa em vez de esperar "SIM".
-6. **Vidro só na camada de controle**, atrás de `Glass.swift` (SDK do
-   macOS 26 compila o Liquid Glass; anteriores usam material). macOS 14+.
+2. **Action only with a FRESH preview (< 5 min)** and two-step inline
+   confirmation. The CLI re-discovers at the moment of acting; a half-hour-old
+   preview is not what the user is approving. Stale preview → the button
+   becomes "Refresh preview". Rule in the store (`TatuStore.canAct`), tested
+   with mutation (`StoreTests`).
+3. **Confirm arms after 0.6 s** (a double click does not go through) and
+   expires in 10 s; changing the preview cancels an open confirmation.
+4. **Cached previews** (memory + `~/Library/Caches/TatuBar/previews`) paint the
+   UI immediately; those from disk are stale by definition, so they re-measure
+   and never authorize action. Re-measuring only after 10 min.
+5. **CLI process with a NON-TTY, closed stdin**: if a command runs without
+   `--yes`/`--dry-run`, the CLI gate refuses instead of waiting for "SIM".
+6. **Glass only on the control layer**, behind `Glass.swift` (the macOS 26 SDK
+   compiles Liquid Glass; earlier ones use material). macOS 14+.
 
-**Trade-off:** cada abertura com prévia velha grava dry-runs no oplog
-(ADR-004 registra prévias). Mitigado pelo limiar de 10 min; um modo de
-prévia sem log exigiria rever o ADR-004 e a regra 9.
+**Trade-off:** every open with a stale preview writes dry-runs to the oplog
+(ADR-004 records previews). Mitigated by the 10 min threshold; a preview mode
+without logging would require revisiting ADR-004 and rule 9.
 
-## ADR-019 — Incidente: purge executava código de repositórios analisados (2026-11-20)
+## ADR-019 — Incident: purge executed code from analyzed repositories (2026-11-20)
 
-**Falha:** a proteção do ADR-017 roda `git ls-files` em todo repo que
-contém um artifact. O git lê o `.git/config` do próprio repo, e
-`core.fsmonitor` é um COMANDO: um projeto baixado (zip, tarball, backup
-de colega) com `.git/` malicioso dentro de uma raiz de purge executava o
-script do atacante em qualquer `tatu purge`, inclusive `--dry-run` — e o
-app de menu bar roda essa prévia sozinho ao abrir (execução sem clique).
-`GIT_OPTIONAL_LOCKS=0` não impedia. Além disso, `GIT_DIR`/`GIT_WORK_TREE`
-herdados (hook, IDE) apontavam a consulta para outro repo e anulavam a
-proteção. Achado em revisão de segurança; reproduzido com arquivo-marcador.
+**Failure:** the protection of ADR-017 runs `git ls-files` in every repo that
+contains an artifact. Git reads the repo's own `.git/config`, and
+`core.fsmonitor` is a COMMAND: a downloaded project (zip, tarball, a
+colleague's backup) with a malicious `.git/` inside a purge root executed the
+attacker's script on any `tatu purge`, including `--dry-run` — and the menu
+bar app runs that preview on its own when opened (execution without a click).
+`GIT_OPTIONAL_LOCKS=0` did not prevent it. Besides that, inherited
+`GIT_DIR`/`GIT_WORK_TREE` (hook, IDE) pointed the query at another repo and
+nullified the protection. Found in a security review; reproduced with a
+marker file.
 
-**Camada que deveria ter pego:** o próprio ADR-017 tratou o git como
-oráculo confiável. Todo processo externo que lê dado controlado por
-terceiros é superfície de ataque (mesma lição do `Info.plist`, ADR-015).
+**Layer that should have caught it:** ADR-017 itself treated git as a trusted
+oracle. Every external process that reads third-party-controlled data is an
+attack surface (the same lesson as `Info.plist`, ADR-015).
 
-**Decisões:**
-1. Repo analisado é NÃO confiável: `--no-optional-locks -c
+**Decisions:**
+1. The analyzed repo is UNTRUSTED: `--no-optional-locks -c
    core.fsmonitor=false -c core.hooksPath=/dev/null -c
-   core.untrackedCache=false` (config de linha de comando vence a do repo).
-2. Ambiente limpo: remove todo `GIT_*` herdado; `GIT_CONFIG_NOSYSTEM=1`,
+   core.untrackedCache=false` (command-line config beats the repo's).
+2. Clean environment: remove every inherited `GIT_*`; `GIT_CONFIG_NOSYSTEM=1`,
    `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0`.
-3. `WaitDelay` de 1 s: neto segurando o pipe não estica o timeout.
-4. Regra geral: chamar ferramenta externa sobre dado de terceiros exige
-   listar e neutralizar o que ela executa por configuração do dado.
+3. `WaitDelay` of 1 s: a grandchild holding the pipe does not stretch the
+   timeout.
+4. General rule: calling an external tool on third-party data requires
+   listing and neutralizing what it executes by configuration in that data.
 
-**Testes que travam:** `purge/purge_test.go` — fsmonitor configurado no
-repo não roda; `GIT_DIR` herdado não esconde arquivo versionado.
+**Tests that lock it in:** `purge/purge_test.go` — fsmonitor configured in the
+repo does not run; inherited `GIT_DIR` does not hide a versioned file.
 
-## ADR-020 — Módulo e distribuição em github.com/caduxl007/tatu (2026-11-20)
+## ADR-020 — Module and distribution at github.com/caduxl007/tatu (2026-11-20)
 
-**Falha:** módulo Go, `install.sh` (`REPO`), README e o comando de
-instalação mostrado pelo app apontavam para `github.com/cadu/tatu`. O
-repositório do projeto é `caduxl007/tatu`; `github.com/cadu` é OUTRA
-pessoa e `cadu/tatu` não existe. Publicado o README, quem controla `cadu`
-cria o repo e o `curl … | bash` / `go get` entregariam o código dela — com
-checksum "válido", porque binário e checksum vêm da mesma origem.
+**Failure:** the Go module, `install.sh` (`REPO`), the README and the install
+command shown by the app pointed to `github.com/cadu/tatu`. The project's
+repository is `caduxl007/tatu`; `github.com/cadu` is ANOTHER person and
+`cadu/tatu` does not exist. Once the README was published, whoever controls
+`cadu` could create the repo, and the `curl … | bash` / `go get` would deliver
+their code — with a "valid" checksum, because binary and checksum come from
+the same origin.
 
-**Decisões:**
-1. Módulo passa a `github.com/caduxl007/tatu` (breaking para embutidores;
-   v0.x, nenhum release publicado). Supersede os caminhos citados nos
-   ADR-012 e ADR-014 — as decisões deles continuam valendo.
-2. `go.mod` é a fonte de verdade: `repo_test.go` exige que instalador,
-   README e app apontem para o mesmo dono/repo e que nenhum
-   `github.com/cadu/` sobre.
+**Decisions:**
+1. The module becomes `github.com/caduxl007/tatu` (breaking for embedders;
+   v0.x, no release published). Supersedes the paths cited in ADR-012 and
+   ADR-014 — their decisions remain in force.
+2. `go.mod` is the source of truth: `repo_test.go` requires that the
+   installer, README and app point to the same owner/repo and that no
+   `github.com/cadu/` is left over.
 
-**Pendente:** o repositório ainda é privado — o comando de instalação só
-funciona quando ele for público (ou com `TATU_BASE_URL`).
+**Pending:** the repository is still private — the install command only works
+once it is public (or with `TATU_BASE_URL`).
 
-## ADR-021 — Caminhos no APFS: proteção compara sem caixa e por identidade (2026-11-20)
+## ADR-021 — Paths on APFS: protection compares case-insensitively and by identity (2026-11-20)
 
-**Falha:** o APFS padrão não diferencia maiúsculas (`~/library` É
-`~/Library`), mas `filepath.EvalSymlinks` preserva a grafia digitada e as
-guardas comparavam strings. Reproduzido em revisão de segurança:
-`core.PurgeRemove("~/library/Application Support/App/build")` apagava
-PERMANENTEMENTE o que a grafia canônica recusa; `ValidatePurgeRoot` aceitava
-`~/LIBRARY` e o próprio home em outra caixa (o walk varreria `~/Library`);
-e a whitelist `~/Library/Caches/yarn` não protegia a pasta real `Yarn`.
+**Failure:** default APFS is case-insensitive (`~/library` IS `~/Library`), but
+`filepath.EvalSymlinks` preserves the spelling as typed and the guards
+compared strings. Reproduced in a security review:
+`core.PurgeRemove("~/library/Application Support/App/build")` PERMANENTLY
+deleted what the canonical spelling refuses; `ValidatePurgeRoot` accepted
+`~/LIBRARY` and the home itself in another case (the walk would scan
+`~/Library`); and the whitelist `~/Library/Caches/yarn` did not protect the
+real folder `Yarn`.
 
-**Camada que deveria ter pego:** a primitiva de comparação. A allowlist do
-clean já falhava no lado seguro (grafia diferente = recusa); as checagens
-que PROTEGEM por "está dentro de" falhavam abertas.
+**Layer that should have caught it:** the comparison primitive. The clean
+allowlist already failed on the safe side (different spelling = refusal); the
+checks that PROTECT by "is inside" failed open.
 
-**Decisões:**
-1. `core.PathWithin` é a primitiva de "está dentro de" para tudo que
-   protege: compara sem caixa (conservador — em volume case-sensitive no
-   máximo protege a mais) e, para o que existe, por `os.SameFile` nos
-   ancestrais (cobre normalização Unicode).
-2. Usada no funil do purge (home, ancestrais do home, `~/Library`,
-   prefixos SIP sem caixa) e na sobreposição da whitelist.
-3. Regra: checagem que RECUSA/PROTEGE nunca compara caminho por string
-   exata; allowlist que PERMITE pode (erra para o lado seguro).
+**Decisions:**
+1. `core.PathWithin` is the "is inside" primitive for everything that
+   protects: it compares case-insensitively (conservative — on a
+   case-sensitive volume it at most over-protects) and, for what exists, by
+   `os.SameFile` on the ancestors (covers Unicode normalization).
+2. Used in the purge funnel (home, home ancestors, `~/Library`, SIP prefixes
+   case-insensitively) and in the whitelist overlap.
+3. Rule: a check that REFUSES/PROTECTS never compares paths by exact string;
+   an allowlist that PERMITS may (it errs on the safe side).
 
-**Testes que travam:** `core/purge_test.go` (variantes de caixa recusadas
-no funil e nas raízes), `clean/whitelist_test.go` (entrada `yarn` protege
-`Yarn`), `core/pathguard_test.go` (bordas do `PathWithin`).
+**Tests that lock it in:** `core/purge_test.go` (case variants refused in the
+funnel and in the roots), `clean/whitelist_test.go` (entry `yarn` protects
+`Yarn`), `core/pathguard_test.go` (`PathWithin` edge cases).
 
-## ADR-022 — Incidente: prévia do disco autorizava ação no app (2026-11-20)
+## ADR-022 — Incident: a disk preview authorized action in the app (2026-11-20)
 
-**Falha:** o ADR-018 (item 4) prometia que prévia restaurada do disco nunca
-autoriza ação, mas o restore usava a data do arquivo como frescor: reaberto
-o app em < 5 min, o botão de confirmar ficava ativo. A prévia de Projetos
-salva também não guardava a idade (`--older-than`): com 90 dias na tela e
-o app reaberto em 7 dias, a ação rodava `purge --yes --older-than 7d` —
-apagando MAIS do que foi mostrado. Trocar a idade rápido tinha o mesmo
-efeito em memória (o resultado que chegasse por último vencia), e cache com
-data no futuro ficava "fresco" para sempre. Achado em revisão de segurança;
-o teste existente só cobria uma reabertura uma hora depois.
+**Failure:** ADR-018 (item 4) promised that a preview restored from disk never
+authorizes action, but the restore used the file's date as freshness: reopen
+the app in < 5 min and the confirm button became active. The saved Projects
+preview also did not store the age (`--older-than`): with 90 days on screen
+and the app reopened within 7 days, the action ran
+`purge --yes --older-than 7d` — deleting MORE than what was shown. Changing
+the age quickly had the same effect in memory (the result that arrived last
+won), and a cache dated in the future stayed "fresh" forever. Found in a
+security review; the existing test only covered a reopen one hour later.
 
-**Decisões (complementam o ADR-018):**
-1. `Loadable.updatedAt` é só exibição; `actionableAt` só existe para prévia
-   medida NESTA execução — é o único campo que autoriza ação.
-2. Toda prévia guarda os argumentos que a produziram; `canAct` exige que
-   batam com os atuais, e um resultado de argumentos superados é descartado
-   sem tocar no estado.
-3. Cache em disco indexado por (seção, argumentos).
-4. Idade negativa (relógio voltou / cache de backup) = velha.
-5. Recusa no `perform` vira mensagem ("atualize a prévia"), nunca silêncio.
+**Decisions (complement ADR-018):**
+1. `Loadable.updatedAt` is display-only; `actionableAt` exists only for a
+   preview measured IN THIS run — it is the only field that authorizes action.
+2. Every preview stores the arguments that produced it; `canAct` requires them
+   to match the current ones, and a result for superseded arguments is
+   discarded without touching state.
+3. Disk cache indexed by (section, arguments).
+4. Negative age (clock went back / backup cache) = stale.
+5. A refusal in `perform` becomes a message ("refresh the preview"), never
+   silence.
 
-**Testes que travam:** `PreviewAuthorizationTests` — reabertura em 1 min
-não autoriza; prévia de outra idade não aparece; resultados fora de ordem
-mantêm só a idade atual; cache datado no futuro é velho; recusa explica.
+**Tests that lock it in:** `PreviewAuthorizationTests` — reopening after 1 min
+does not authorize; a preview for a different age does not appear;
+out-of-order results keep only the current age; a cache dated in the future is
+stale; the refusal explains itself.
 
-## ADR-023 — Órfãos: inventário completo e nada de Preferences (2026-11-20)
+## ADR-023 — Orphans: full inventory and no Preferences (2026-11-20)
 
-**Falha:** `uninstall --leftovers` montava a lista de apps instalados só com
-`Contents/Info.plist` de filhos DIRETOS das raízes, comparava bundle ID com
-caixa e varria Preferences. Em revisão de segurança (com probe) marcou como
-órfão — e ofereceu mandar para a Lixeira — dados de apps INSTALADOS: app do
-Setapp (`/Applications/Setapp/…`), app de iOS no Mac (sem `Contents/`),
-`dev.zed.zed` com o Zed instalado como `dev.zed.Zed`, domínios que não são
-apps (`com.microsoft.office`, `org.cups.PrintingPrefs`). Na máquina real,
-`com.raycast.shared` aparecia com o Raycast instalado. `Containers/<id>` é
-o dado inteiro de um app sandboxed.
+**Failure:** `uninstall --leftovers` built the list of installed apps only
+from `Contents/Info.plist` of DIRECT children of the roots, compared bundle
+IDs case-sensitively and scanned Preferences. In a security review (with a
+probe) it flagged as orphan — and offered to send to the Trash — data of
+INSTALLED apps: a Setapp app (`/Applications/Setapp/…`), an iOS app on the Mac
+(no `Contents/`), `dev.zed.zed` with Zed installed as `dev.zed.Zed`, domains
+that are not apps (`com.microsoft.office`, `org.cups.PrintingPrefs`). On the
+real machine, `com.raycast.shared` showed up with Raycast installed.
+`Containers/<id>` is the entire data of a sandboxed app.
 
-**Decisões:**
-1. Inventário = varredura recursiva das raízes (3 níveis, sem entrar em
-   `.app`) + apps de iOS (`Wrapper/*.app/Info.plist`) + Spotlight
-   (`mdfind` de bundles de app + um único `mdls`). Spotlight soma, nunca é
-   a única fonte; injetável (`SpotlightBundleIDs`) para testes herméticos.
-2. Bundle ID comparado sem caixa.
-3. Preferences fora da busca de órfãos: KB de ganho, maior risco.
-4. Fabricante com app instalado (dois primeiros labels) protege o
-   candidato — prefixo usado só para RECUSAR (direção segura do ADR-010).
+**Decisions:**
+1. Inventory = recursive scan of the roots (3 levels, without entering `.app`)
+   + iOS apps (`Wrapper/*.app/Info.plist`) + Spotlight (`mdfind` of app
+   bundles + a single `mdls`). Spotlight adds, and is never the only source;
+   injectable (`SpotlightBundleIDs`) for hermetic tests.
+2. Bundle ID compared case-insensitively.
+3. Preferences out of the orphan search: KB of gain, higher risk.
+4. A manufacturer with an installed app (first two labels) protects the
+   candidate — the prefix is used only to REFUSE (the safe direction of
+   ADR-010).
 
-**Resultado real:** 45 → 12 candidatos, mesmos 1,7 GB recuperáveis.
+**Real result:** 45 → 12 candidates, the same 1.7 GB recoverable.
 
-**Risco residual:** caches de ferramentas de linha de comando
-(`org.swift.swiftpm`) e diretórios com nome de SDK
-(`com.bugsnag.Bugsnag`) ainda aparecem: não há app cujo inventário os
-reivindique. São pequenos e vão para a Lixeira (reversível).
+**Residual risk:** caches of command-line tools (`org.swift.swiftpm`) and
+directories named after an SDK (`com.bugsnag.Bugsnag`) still show up: no app
+has an inventory that claims them. They are small and go to the Trash
+(reversible).
 
-**Testes que travam:** `uninstall/orphans_test.go`.
+**Tests that lock it in:** `uninstall/orphans_test.go`.
 
-## ADR-024 — Cadeia de release: script testado, SHA pinning, attestation, Go suportado (2026-11-20)
+## ADR-024 — Release chain: tested script, SHA pinning, attestation, supported Go (2026-11-20)
 
-**Contexto (revisão de segurança):** (1) o CI gravava `dist/tatu-…` no
-`checksums.txt` e o `install.sh` procura o nome puro — nenhuma instalação
-via `curl | bash` funcionava (falhava fechado e empurrava para o download
-manual sem verificação); (2) o job de release, com `contents: write`, rodava
-`softprops/action-gh-release@v2` e outras ações por TAG (mutável); (3) o
-checksum vinha da mesma origem do binário — integridade, não autoria;
-(4) Go 1.24 fora de suporte, com 2 CVEs alcançáveis no binário
-(`encoding/xml` sem limite de recursão, lendo `Info.plist` de terceiros);
-(5) o instalador não forçava HTTPS, não validava a versão e rodava pela
-metade se o download fosse interrompido.
+**Context (security review):** (1) CI wrote `dist/tatu-…` into
+`checksums.txt` while `install.sh` looks for the bare name — no install via
+`curl | bash` worked (it failed closed and pushed users toward an unverified
+manual download); (2) the release job, with `contents: write`, ran
+`softprops/action-gh-release@v2` and other actions by TAG (mutable); (3) the
+checksum came from the same origin as the binary — integrity, not authorship;
+(4) Go 1.24 out of support, with 2 CVEs reachable in the binary
+(`encoding/xml` without a recursion limit, reading third-party `Info.plist`);
+(5) the installer did not force HTTPS, did not validate the version and ran
+halfway if the download was interrupted.
 
-**Decisões:**
-1. `scripts/release.sh` é a única fonte de binários + checksums (CI e
-   testes); `scripts/test-install.sh` roda o `install.sh` de ponta a ponta
-   contra uma release local (`file://`) no CI: íntegra instala; adulterada,
-   sem checksum, `http://`, versão malformada e script truncado recusam.
-2. Builds `CGO_ENABLED=0 -trimpath -buildvcs=false`, iguais nas duas
-   arquiteturas.
-3. Ações fixadas por SHA; `gh release create` no lugar da ação de
-   terceiros; `persist-credentials: false`; sem cache no job de release.
-4. Attestation de proveniência (`actions/attest-build-provenance`);
-   verificação documentada (`gh attestation verify`). O instalador ainda
-   não exige — depende de `gh` autenticado na máquina do usuário.
-5. `go 1.25.0` mínimo + `toolchain go1.26.11`; `govulncheck` no código
-   (check) e nos binários (release). Versão de `govulncheck` fixada.
-6. Instalador: corpo em `main()`, curl `--proto =https --tlsv1.2` (também em
-   redirect; `file://` só para espelho local explícito), versão `vX.Y.Z`.
+**Decisions:**
+1. `scripts/release.sh` is the single source of binaries + checksums (CI and
+   tests); `scripts/test-install.sh` runs `install.sh` end to end against a
+   local release (`file://`) in CI: an intact one installs; a tampered one,
+   one without a checksum, `http://`, a malformed version and a truncated
+   script are refused.
+2. Builds with `CGO_ENABLED=0 -trimpath -buildvcs=false`, identical on both
+   architectures.
+3. Actions pinned by SHA; `gh release create` in place of the third-party
+   action; `persist-credentials: false`; no cache in the release job.
+4. Provenance attestation (`actions/attest-build-provenance`); verification
+   documented (`gh attestation verify`). The installer does not yet require
+   it — it depends on an authenticated `gh` on the user's machine.
+5. `go 1.25.0` minimum + `toolchain go1.26.11`; `govulncheck` on the code
+   (check) and on the binaries (release). `govulncheck` version pinned.
+6. Installer: body in `main()`, curl `--proto =https --tlsv1.2` (also on
+   redirect; `file://` only for an explicit local mirror), version `vX.Y.Z`.
 
-**Pendente:** assinatura Developer ID + notarização (binário e app).
+**Pending:** Developer ID signing + notarization (binary and app).
 
-## ADR-025 — Purge: área permitida é allowlist (2026-11-20)
+## ADR-025 — Purge: the permitted area is an allowlist (2026-11-20)
 
-**Contexto (revisão de segurança):** `ValidatePurgeRoot` e o funil só
-recusavam SIP, `~/Library` e o home/ancestrais — uma blocklist. Aceitavam
-`/Applications` (node_modules dentro de apps Electron: idle, fora de git,
-elegíveis — apagar quebra o app), `/opt/homebrew` e `/usr/local` (pacotes
-globais), `/Users/Shared` e `~/Documents` inteiro (onde "build"/"dist" é
-dado autoral). Supersede o item 2 do ADR-016 nesse ponto.
+**Context (security review):** `ValidatePurgeRoot` and the funnel only refused
+SIP, `~/Library` and the home/ancestors — a blocklist. They accepted
+`/Applications` (node_modules inside Electron apps: idle, outside git,
+eligible — deleting breaks the app), `/opt/homebrew` and `/usr/local` (global
+packages), `/Users/Shared` and the whole `~/Documents` (where "build"/"dist"
+is user-authored data). Supersedes item 2 of ADR-016 on this point.
 
-**Decisões:**
-1. Funil e raízes só aceitam caminho estritamente dentro do home, ou numa
-   subpasta de volume externo (`/Volumes/<volume>/<pasta>`; a raiz do
-   volume não).
-2. Nada dentro de um bundle `.app` (qualquer componente), em qualquer lugar.
-3. Raiz não pode ser uma pasta-padrão inteira (Documents, Desktop,
-   Downloads, Pictures, Movies, Music, Public, Applications); subpasta
-   explícita (`~/Documents/code`) vale.
+**Decisions:**
+1. The funnel and the roots only accept a path strictly inside the home, or in
+   a subfolder of an external volume (`/Volumes/<volume>/<folder>`; the volume
+   root is not accepted).
+2. Nothing inside an `.app` bundle (any component), anywhere.
+3. A root cannot be an entire standard folder (Documents, Desktop, Downloads,
+   Pictures, Movies, Music, Public, Applications); an explicit subfolder
+   (`~/Documents/code`) is valid.
 
-**Testes que travam:** `core/purge_test.go` (`TestPurgeRootsAreAnAllowlist`,
-`TestPurgeRemoveRefusesOutsideAllowedAreas`). Smoke real inalterado (79).
+**Tests that lock it in:** `core/purge_test.go`
+(`TestPurgeRootsAreAnAllowlist`,
+`TestPurgeRemoveRefusesOutsideAllowedAreas`). Real smoke unchanged (79).
 
-## ADR-026 — Purge exige contexto de projeto e protege trabalho não commitado (2026-11-20)
+## ADR-026 — Purge requires project context and protects uncommitted work (2026-11-20)
 
-**Contexto (revisão de segurança, com probe):** (1) `build`, `dist`,
-`target`, `vendor`, `.build` são nomes genéricos: um pacote Go
-`internal/build` fora do git e parado era elegível para exclusão
-permanente; (2) o `ls-files` do ADR-017 só protegia arquivo VERSIONADO —
-arquivo novo, nem versionado nem ignorado, dentro de `build/` (trabalho
-não commitado) era apagado.
+**Context (security review, with a probe):** (1) `build`, `dist`, `target`,
+`vendor`, `.build` are generic names: a Go package `internal/build` outside
+git and idle was eligible for permanent deletion; (2) the `ls-files` of
+ADR-017 only protected VERSIONED files — a new file, neither versioned nor
+ignored, inside `build/` (uncommitted work) was deleted.
 
-**Decisões:**
-1. Nome genérico só é artifact com o arquivo de projeto da ferramenta ao
-   lado (`package.json`, `Cargo.toml`, `go.mod`, `Package.swift`, `pom.xml`
-   etc. — tabela `projectMarkers`). `node_modules`/`.next`/`.turbo` são
-   específicos e não precisam.
-2. Dentro de um repo, uma única consulta `git ls-files -t --cached
-   --others --exclude-standard` (com o endurecimento do ADR-019): `H` =
-   versionado → fica; `?` = novo e não ignorado → fica. Só o que o projeto
-   IGNORA (saída de build declarada) é elegível.
+**Decisions:**
+1. A generic name is only an artifact with the tool's project file next to it
+   (`package.json`, `Cargo.toml`, `go.mod`, `Package.swift`, `pom.xml` etc. —
+   `projectMarkers` table). `node_modules`/`.next`/`.turbo` are specific and do
+   not need it.
+2. Inside a repo, a single query `git ls-files -t --cached
+   --others --exclude-standard` (with the hardening of ADR-019): `H` =
+   versioned → stays; `?` = new and not ignored → stays. Only what the project
+   IGNORES (declared build output) is eligible.
 
-**Efeito real:** 79 → 78 elegíveis; o protegido é um `dist/` que o repo não
-ignora — o tatu não distingue build de trabalho; adicionar ao `.gitignore`
-resolve.
+**Real effect:** 79 → 78 eligible; the protected one is a `dist/` that the
+repo does not ignore — tatu does not distinguish build output from work;
+adding it to `.gitignore` resolves it.
 
-**Testes que travam:** `purge/purge_test.go`
+**Tests that lock it in:** `purge/purge_test.go`
 (`TestGenericArtifactNeedsProjectMarker`,
 `TestUntrackedUnignoredFilesInRepoAreProtected`).
 
-## ADR-027 — Incidente: o clean apagava o próprio operations.log; oplog verdadeiro (2026-11-20)
+## ADR-027 — Incident: clean deleted its own operations.log; a true oplog (2026-11-20)
 
-**Falha:** o alvo padrão `user-logs` limpa os filhos de `~/Library/Logs` —
-e o operations.log mora em `~/Library/Logs/tatu/`. Toda limpeza real
-apagava o histórico de auditoria inteiro, e as escritas seguintes falhavam
-em silêncio porque `Append` engolia o erro. Ficou invisível porque nenhum
-teste conferia o log DEPOIS de uma limpeza real e porque falha de log não
-aparecia em lugar nenhum. Foi revelado pelo próprio aviso de falha de
-oplog introduzido aqui (o teste de `--yes` passou a falhar).
+**Failure:** the default target `user-logs` cleans the children of
+`~/Library/Logs` — and operations.log lives in `~/Library/Logs/tatu/`. Every
+real cleaning deleted the entire audit history, and subsequent writes failed
+silently because `Append` swallowed the error. It stayed invisible because no
+test checked the log AFTER a real cleaning and because a log failure did not
+show up anywhere. It was revealed by the very oplog-failure warning
+introduced here (the `--yes` test started failing).
 
-Na mesma revisão: um filho recusado no meio de um alvo do clean abortava o
-resto e registrava 0 bytes mesmo após apagar parte; no purge, exclusão
-interrompida no meio era registrada como "mantido".
+In the same review: a refused child in the middle of a clean target aborted
+the rest and recorded 0 bytes even after deleting part of it; in purge, a
+deletion interrupted midway was recorded as "kept".
 
-**Camada que deveria ter pego:** a regra 9 ("falha de log avisa, não
-silencia") não tinha mecanismo — `Append` retornava erro que ninguém lia.
+**Layer that should have caught it:** rule 9 ("a log failure warns, does not
+silence") had no mechanism — `Append` returned an error that nobody read.
 
-**Decisões:**
-1. `core.OpLogDir` é reivindicado pelo próprio tatu: alvos acima dele não
-   o medem nem limpam, e o funil (`RemoveCleanPathIn`/`TrashCleanPathIn`)
-   recusa o diretório e qualquer ancestral dele.
-2. `OpLog.Err()` guarda a primeira falha de escrita; clean, purge,
-   uninstall e `--leftovers` terminam com erro (código ≠ 0) se o histórico
-   ficou incompleto. Log em 0600, diretório em 0700.
-3. Clean: filho recusado é registrado e o laço segue; o registro do alvo
-   traz os bytes realmente apagados.
-4. Purge: remoção que para no meio grava `action: "partial"` e devolve
-   `core.ErrPartialRemoval` — nunca "mantido".
+**Decisions:**
+1. `core.OpLogDir` is claimed by tatu itself: targets above it neither measure
+   nor clean it, and the funnel (`RemoveCleanPathIn`/`TrashCleanPathIn`)
+   refuses the directory and any ancestor of it.
+2. `OpLog.Err()` keeps the first write failure; clean, purge, uninstall and
+   `--leftovers` end with an error (exit code ≠ 0) if the history is
+   incomplete. Log at 0600, directory at 0700.
+3. Clean: a refused child is recorded and the loop continues; the target's
+   record carries the bytes actually deleted.
+4. Purge: a removal that stops midway writes `action: "partial"` and returns
+   `core.ErrPartialRemoval` — never "kept".
 
-**Testes que travam:** `clean/clean_test.go`
+**Tests that lock it in:** `clean/clean_test.go`
 (`TestCleanNeverDeletesItsOwnOperationsLog`,
 `TestRefusedChildDoesNotHideWhatWasDeleted`), `core/pathguard_test.go`
-(`TestFunnelRefusesOwnOplogDir`), `core/purge_test.go` (parcial, falha de
-escrita), `cmd/tatu/gate_test.go` (`TestOplogFailureIsReported`).
+(`TestFunnelRefusesOwnOplogDir`), `core/purge_test.go` (partial, write
+failure), `cmd/tatu/gate_test.go` (`TestOplogFailureIsReported`).
 
-## ADR-028 — App: binário escolhido por ordem fixa e confiança, não por data (2026-11-20)
+## ADR-028 — App: binary chosen by fixed order and trust, not by date (2026-11-20)
 
-**Contexto (revisão de segurança):** o app executa o `tatu` com `--yes`.
-A regra "o mais recente entre ~/.local/bin, /opt/homebrew/bin e
-/usr/local/bin vence" (introduzida para um binário velho em /usr/local/bin
-não sombrear reinstalações) deixava um `tatu` plantado com data forjada
-num diretório gravável por outros administradores (`/opt/homebrew/bin` é
-`drwxrwxr-x admin`) vencer o instalado. `TATU_BIN` valia em release
-(`launchctl setenv` por qualquer processo do usuário).
+**Context (security review):** the app runs `tatu` with `--yes`. The rule "the
+most recent among ~/.local/bin, /opt/homebrew/bin and /usr/local/bin wins"
+(introduced so an old binary in /usr/local/bin would not shadow reinstalls)
+let a `tatu` planted with a forged date in a directory writable by other
+administrators (`/opt/homebrew/bin` is `drwxrwxr-x admin`) beat the installed
+one. `TATU_BIN` was honored in release (`launchctl setenv` by any process of
+the user).
 
-**Decisões:**
-1. Ordem fixa: `~/.local/bin` (instaladores) → `/opt/homebrew/bin` →
-   `/usr/local/bin`. Data não decide nada.
-2. Só vale executável cujo arquivo e pastas (a do link e a do destino
-   resolvido) pertençam ao usuário ou ao root e não sejam graváveis por
-   grupo/outros (`Tatu.isTrustedExecutable`). Nenhum candidato confiável =
-   app mostra "não instalado".
-3. `TATU_BIN` só em build de debug e só caminho absoluto.
+**Decisions:**
+1. Fixed order: `~/.local/bin` (installers) → `/opt/homebrew/bin` →
+   `/usr/local/bin`. Date decides nothing.
+2. Only an executable counts whose file and folders (the link's and the
+   resolved target's) belong to the user or root and are not writable by
+   group/others (`Tatu.isTrustedExecutable`). No trusted candidate = the app
+   shows "not installed".
+3. `TATU_BIN` only in debug builds and only an absolute path.
 
-**Pendente:** com releases assinadas (Developer ID), verificar a
-assinatura do binário contra o time.
+**Pending:** with signed releases (Developer ID), verify the binary's
+signature against the team.
 
-## Pendentes (decidir antes de publicar/evoluir)
+## ADR-029 — English as the single project language (2026-12-04)
 
-- Idade do purge/clean usa só mtime: npm e extratores preservam mtime antigo
-  (artifact instalado ontem parece velho). `max(mtime, ctime)` seria mais
-  conservador, mas ctime não é ajustável em teste — precisa de outra
-  estratégia de teste antes.
-- Assinatura Developer ID + notarização (CLI e app); com ela, o app pode
-  verificar a assinatura do binário (ADR-028) e o instalador exigir a
+**Context:** the project was written in Portuguese (comments, docs, CLI and app
+messages) while preparing to become a public repository. A mixed-language
+codebase is hard for outside reviewers to audit, and this is a tool that
+deletes files: reviewers must be able to read the safety rules, the ADRs and
+the refusal messages without translating them.
+
+**Decisions:**
+1. Code comments, documentation, ADRs, CLI messages, installer output, app UI
+   text and test messages are in English. Commit messages already were.
+2. ADRs 001–028 were translated, not rewritten: no decision, rationale or
+   status changed. Historical names (`cmm`, `github.com/cadu/tatu`) are kept
+   where an ADR describes them.
+3. Machine-readable contracts did not change: JSON keys, flag and subcommand
+   names, oplog fields and `mode` values. The menu bar app only matches
+   English identifiers (`reason` prefixes such as `refused`, `leftover:`,
+   `purge:artifact`), so it is unaffected.
+4. App number and date formatting moved from `pt_BR` to `en_US` (decimal
+   point, English month names).
+
+
+**Consequences:** user-visible CLI and app text changed language, which is a
+behavior change recorded in the CHANGELOG. Scripts that grep Portuguese CLI
+output must be updated. Strings asserted by tests were translated together
+with their tests.
+
+**Pending:** the typed confirmation word is still `SIM`. Changing it is a
+behavior change to a safety gate, not a translation, so it needs its own
+decision.
+
+## Pending (decide before publishing/evolving)
+
+- Purge/clean age uses only mtime: npm and extractors preserve an old mtime
+  (an artifact installed yesterday looks old). `max(mtime, ctime)` would be
+  more conservative, but ctime cannot be adjusted in tests — another testing
+  strategy is needed first.
+- Developer ID signing + notarization (CLI and app); with it, the app can
+  verify the binary's signature (ADR-028) and the installer can require the
   attestation (ADR-024).
-- Oplog: um registro por target (não por arquivo), sem rotação e lido
-  inteiro por `history`; definir rotação e `history --limit`.
-- Órfãos: caches de ferramentas de linha de comando e pastas com nome de
-  SDK ainda aparecem (ADR-023).
+- Oplog: one record per target (not per file), no rotation and read in full
+  by `history`; define rotation and `history --limit`.
+- Orphans: caches of command-line tools and SDK-named folders still show up
+  (ADR-023).
 
-- Limpeza com exclusões (whitelist dentro do target) — só com testes de
-  deleção seletiva (ver ADR-008).
-- Helper privilegiado (SMAppService) para caches de sistema.
+- Cleaning with exclusions (whitelist inside the target) — only with
+  selective-deletion tests (see ADR-008).
+- Privileged helper (SMAppService) for system caches.

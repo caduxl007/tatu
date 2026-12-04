@@ -28,9 +28,10 @@ No external Go dependencies (ADR-006) — keep it stdlib-only.
 
 ## Language
 
-Code comments, docs (`README.md`, `docs/SAFETY.md`, `docs/DECISIONS.md`) and
-user-facing CLI messages are in Portuguese. Commit messages are in English
-(AGENTS.md). Match the surrounding language when editing.
+Everything is in English: code comments, docs (`README.md`, `docs/SAFETY.md`,
+`docs/DECISIONS.md`), user-facing CLI and app messages, and commit messages
+(AGENTS.md). ADRs written before the switch to English were translated
+without changing their decisions.
 
 ## Architecture
 
@@ -99,4 +100,4 @@ its JSON. Tests: `cd app/TatuBar && swift test`.
   (`TestDefaultTargetsAllValidate`), plus a refusal test; a new root needs an ADR
   and an edit to `core.AllowedCleanRoots`.
 - Safety rules → `docs/SAFETY.md`; rationale for any existing guard →
-  `docs/DECISIONS.md` (ADR-001…028, plus a "Pendentes" list of open decisions).
+  `docs/DECISIONS.md` (ADR-001…029, plus a "## Pending (decide before publishing/evolving)" section of open decisions).

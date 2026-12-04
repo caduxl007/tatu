@@ -1,31 +1,33 @@
-# Contribuindo
+# Contributing
 
-## Regra de ouro
+## Golden rule
 
-Este projeto deleta arquivos nas máquinas dos usuários. Na dúvida, erra para
-o lado de NÃO deletar. Leia [docs/SAFETY.md](docs/SAFETY.md) antes do
-primeiro PR — ele é contrato, não sugestão.
+This project deletes files on users' machines. When in doubt, err on the
+side of NOT deleting. Read [docs/SAFETY.md](docs/SAFETY.md) before your
+first PR — it is a contract, not a suggestion.
 
-## Checklist de PR
+## PR checklist
 
-- [ ] `make vet test fmt` passando localmente
-- [ ] Mudança em caminho de deleção? Leia docs/SAFETY.md item por item e
-      diga no PR quais camadas você tocou
-- [ ] Novo target de limpeza? Precisa: ser rebuildável OU ir para a Lixeira,
-      passar por `core.ValidateCleanPath`, e ter teste de recusa
-- [ ] Mudança de comportamento visível? Atualiza CHANGELOG.md
-- [ ] Decisão estrutural? Novo ADR em docs/DECISIONS.md
+- [ ] `make vet test fmt` passing locally
+- [ ] Changing a deletion path? Read docs/SAFETY.md item by item and
+      say in the PR which layers you touched
+- [ ] New cleanup target? It must: be rebuildable OR go to the Trash,
+      pass `core.ValidateCleanPath`, and have a refusal test
+- [ ] Visible behavior change? Update CHANGELOG.md
+- [ ] Structural decision? New ADR in docs/DECISIONS.md
 
-## Fluxo
+## Workflow
 
-1. Fork → branch `feat/...` ou `fix/...`
-2. Commits no padrão Conventional Commits (`feat:`, `fix:`, `docs:`, `sec:`)
-3. PR descrevendo o *porquê*; o *o quê* está no diff
-4. Versionamento SemVer via tags `vX.Y.Z`; CHANGELOG mantido à mão
+1. Fork → branch `feat/...` or `fix/...`
+2. Commits following Conventional Commits (`feat:`, `fix:`, `docs:`, `sec:`)
+3. PR describing the *why*; the *what* is in the diff
+4. SemVer versioning via `vX.Y.Z` tags; CHANGELOG maintained by hand
+   (release steps: [docs/RELEASING.md](docs/RELEASING.md))
+5. Code comments, docs, CLI/app messages and commit messages are in English
 
-## O que nunca será aceito
+## What will never be accepted
 
-- `os.RemoveAll` fora do funil `core`
-- Target com glob de vendor (`~/Library/Caches/Adobe*` casa apps irmãos por engano)
-- "Só mais uma flag" para casos-borda: default melhor > knob
-- Deleção de DB SQLite vivo, staging de Software Update, qualquer coisa sob `/System`
+- `os.RemoveAll` outside the `core` funnel
+- Vendor-glob targets (`~/Library/Caches/Adobe*` matches sibling apps by mistake)
+- "Just one more flag" for edge cases: a better default > a knob
+- Deleting a live SQLite DB, Software Update staging, anything under `/System`

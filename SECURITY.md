@@ -1,35 +1,35 @@
-# Política de Segurança
+# Security Policy
 
-## Reportar
+## Reporting
 
-Reporte vulnerabilidades pelo canal privado do GitHub
-(**Security → Report a vulnerability**). Não abra issue pública para
-vulnerabilidades. Resposta em até 72h.
+Report vulnerabilities through GitHub's private channel
+(**Security → Report a vulnerability**). Do not open a public issue for
+vulnerabilities. Response within 72h.
 
-## Modelo de ameaça
+## Threat model
 
-Este software deleta arquivos. As classes de risco, em ordem de severidade:
+This software deletes files. The risk classes, in order of severity:
 
-1. **Deleção de dados do usuário** (documentos, credenciais, sessões) — máxima
-2. **Escapes do sandbox de paths** (symlink/traversal para fora das raízes permitidas)
-3. **Deleção de estado vivo** (DBs SQLite em uso, locks de transação)
-4. **Execução privilegiada indevida** (sudo sem consentimento específico)
-5. **Vazamento via log** (paths sensíveis em logs compartilhados)
-6. **Cadeia de distribuição** — quem controla o repositório, a release ou
-   uma ação do CI controla o código que o usuário executa: `install.sh`
-   (repo correto — ADR-020; só HTTPS; checksum fail-closed; corpo em
-   `main()`), release (ações fixadas por SHA, `govulncheck` nos binários,
-   attestation de proveniência — ADR-024) e o binário que o app de menu
-   bar executa.
-7. **Execução via dado de terceiros** — ferramentas externas sobre dados
-   não confiáveis (`git` em repos analisados — ADR-019; `plutil` em
-   `Info.plist` — ADR-015).
+1. **Deletion of user data** (documents, credentials, sessions) — highest
+2. **Path sandbox escapes** (symlink/traversal outside the allowed roots)
+3. **Deletion of live state** (SQLite DBs in use, transaction locks)
+4. **Improper privileged execution** (sudo without specific consent)
+5. **Leakage via logs** (sensitive paths in shared logs)
+6. **Distribution chain** — whoever controls the repository, the release or
+   a CI action controls the code the user runs: `install.sh`
+   (correct repo — ADR-020; HTTPS only; fail-closed checksum; body inside
+   `main()`), the release (actions pinned by SHA, `govulncheck` on the
+   binaries, provenance attestation — ADR-024) and the binary the menu bar
+   app executes.
+7. **Execution via third-party data** — external tools run over untrusted
+   data (`git` in scanned repos — ADR-019; `plutil` on `Info.plist` —
+   ADR-015).
 
-## Superfície e defesas
+## Surface and defenses
 
-Ver [docs/SAFETY.md](docs/SAFETY.md) — allowlist de raízes, funil único de
-deleção, porta de confirmação, operations.log completo.
+See [docs/SAFETY.md](docs/SAFETY.md) — root allowlist, single deletion
+funnel, confirmation gate, complete operations.log.
 
-## Escopo do suporte
+## Support scope
 
-Apenas a versão mais recente (`releases/latest`).
+Only the latest version (`releases/latest`).

@@ -10,10 +10,10 @@ import (
 	"github.com/caduxl007/tatu/uninstall"
 )
 
-// Portão de confirmação (regra 1 / ADR-003): modo real exige --yes ou
-// "SIM" digitado num TTY. Os testes rodam cada comando destrutivo de
-// ponta a ponta num HOME temporário e provam que NADA é tocado sem o
-// portão — e que com --yes a ação acontece (o portão não é decorativo).
+// Confirmation gate (rule 1 / ADR-003): real mode requires --yes or a
+// typed "SIM" on a TTY. The tests run each destructive command end to end
+// in a temporary HOME and prove that NOTHING is touched without the gate —
+// and that with --yes the action happens (the gate is not decorative).
 
 func hermeticCLI(t *testing.T) string {
 	t.Helper()
@@ -22,7 +22,7 @@ func hermeticCLI(t *testing.T) string {
 	origApps, origSys, origSpot := uninstall.AppsRoots, uninstall.SystemAppsRoots, uninstall.SpotlightBundleIDs
 	uninstall.AppsRoots = []string{"~/Applications"}
 	uninstall.SystemAppsRoots = []string{filepath.Join(home, "SystemApps")}
-	uninstall.SpotlightBundleIDs = func() []string { return nil } // nada da máquina real
+	uninstall.SpotlightBundleIDs = func() []string { return nil } // nothing from the real machine
 	t.Cleanup(func() {
 		uninstall.AppsRoots, uninstall.SystemAppsRoots, uninstall.SpotlightBundleIDs = origApps, origSys, origSpot
 	})
@@ -32,12 +32,12 @@ func hermeticCLI(t *testing.T) string {
 		t.Fatal(err)
 	}
 	origOut := os.Stdout
-	os.Stdout = devnull // JSON e prompt não poluem a saída do teste
+	os.Stdout = devnull // JSON and prompt do not pollute the test output
 	t.Cleanup(func() { os.Stdout = origOut; devnull.Close() })
 	return home
 }
 
-// stdinPipe: stdin não-TTY (script, CI, app).
+// stdinPipe: non-TTY stdin (script, CI, app).
 func stdinPipe(t *testing.T) {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -48,8 +48,8 @@ func stdinPipe(t *testing.T) {
 	swapStdin(t, r)
 }
 
-// stdinTTYEmpty: /dev/null é dispositivo de caractere — passa por TTY e
-// a resposta lida é vazia (usuário apertou enter sem digitar SIM).
+// stdinTTYEmpty: /dev/null is a character device — it passes as a TTY and
+// the answer read is empty (user pressed enter without typing SIM).
 func stdinTTYEmpty(t *testing.T) {
 	t.Helper()
 	f, err := os.Open(os.DevNull)
@@ -96,7 +96,7 @@ func fakeBundle(t *testing.T, home string) string {
 
 type gateCase struct {
 	name string
-	// setup cria o alvo e devolve o caminho que só some com --yes
+	// setup creates the target and returns the path that only disappears with --yes
 	setup func(t *testing.T, home string) string
 	run   func(extra ...string) error
 }
@@ -125,7 +125,7 @@ func gateCases() []gateCase {
 		{
 			name: "uninstall-leftovers",
 			setup: func(t *testing.T, home string) string {
-				p := filepath.Join(home, "Library", "Caches", "io.fantasma.app")
+				p := filepath.Join(home, "Library", "Caches", "io.ghost.app")
 				seed(t, filepath.Join(p, "x"), time.Time{})
 				return p
 			},
@@ -151,7 +151,7 @@ func gateCases() []gateCase {
 func mustStay(t *testing.T, p string) {
 	t.Helper()
 	if _, err := os.Stat(p); err != nil {
-		t.Fatalf("%s deveria continuar no lugar: %v", p, err)
+		t.Fatalf("%s should still be in place: %v", p, err)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestGateRefusesWithoutYesOnNonTTY(t *testing.T) {
 			stdinPipe(t)
 			err := c.run()
 			if err == nil || !strings.Contains(err.Error(), "--yes") {
-				t.Fatalf("sem --yes e sem TTY deveria recusar citando --yes, err=%v", err)
+				t.Fatalf("without --yes and without a TTY it should refuse, citing --yes, err=%v", err)
 			}
 			mustStay(t, target)
 		})
@@ -177,8 +177,8 @@ func TestGateAbortsWithoutSIMOnTTY(t *testing.T) {
 			target := c.setup(t, home)
 			stdinTTYEmpty(t)
 			err := c.run()
-			if err == nil || !strings.Contains(err.Error(), "abortado") {
-				t.Fatalf("TTY sem SIM deveria abortar, err=%v", err)
+			if err == nil || !strings.Contains(err.Error(), "aborted") {
+				t.Fatalf("TTY without SIM should abort, err=%v", err)
 			}
 			mustStay(t, target)
 		})
@@ -192,7 +192,7 @@ func TestGateDryRunTouchesNothing(t *testing.T) {
 			target := c.setup(t, home)
 			stdinPipe(t)
 			if err := c.run("--dry-run"); err != nil {
-				t.Fatalf("dry-run não deveria falhar: %v", err)
+				t.Fatalf("dry-run should not fail: %v", err)
 			}
 			mustStay(t, target)
 		})
@@ -206,27 +206,27 @@ func TestGateYesActs(t *testing.T) {
 			target := c.setup(t, home)
 			stdinPipe(t)
 			if err := c.run("--yes"); err != nil {
-				t.Fatalf("--yes deveria executar: %v", err)
+				t.Fatalf("--yes should execute: %v", err)
 			}
 			if _, err := os.Stat(target); !os.IsNotExist(err) {
-				t.Fatalf("com --yes %s deveria ter saído do lugar (err=%v)", target, err)
+				t.Fatalf("with --yes %s should have been removed (err=%v)", target, err)
 			}
 		})
 	}
 }
 
-// O pacote flag para no primeiro argumento que não é flag: em
-// `tatu purge --yes ~/code --dry-run` o --dry-run era IGNORADO e o purge
-// rodava de verdade. Argumento solto agora é recusado antes de tudo.
+// The flag package stops at the first non-flag argument: in
+// `tatu purge --yes ~/code --dry-run` the --dry-run was IGNORED and purge
+// ran for real. A stray argument is now refused before anything else.
 func TestStrayArgumentIsRefusedBeforeActing(t *testing.T) {
 	for _, c := range gateCases() {
 		t.Run(c.name, func(t *testing.T) {
 			home := hermeticCLI(t)
 			target := c.setup(t, home)
 			stdinPipe(t)
-			err := c.run("--yes", "solto", "--dry-run")
-			if err == nil || !strings.Contains(err.Error(), "argumento inesperado") {
-				t.Fatalf("argumento solto deveria ser recusado, err=%v", err)
+			err := c.run("--yes", "stray", "--dry-run")
+			if err == nil || !strings.Contains(err.Error(), "unexpected argument") {
+				t.Fatalf("stray argument should be refused, err=%v", err)
 			}
 			mustStay(t, target)
 		})
@@ -239,26 +239,26 @@ func TestStrayArgumentRefusedOnReadOnlyCommands(t *testing.T) {
 		"history":   func() error { return cmdHistory([]string{"--json", "x"}) },
 		"whitelist": func() error { return cmdWhitelist([]string{"add", "/tmp/x"}) },
 	} {
-		if err := run(); err == nil || !strings.Contains(err.Error(), "argumento inesperado") {
-			t.Errorf("%s: argumento solto deveria ser recusado, err=%v", name, err)
+		if err := run(); err == nil || !strings.Contains(err.Error(), "unexpected argument") {
+			t.Errorf("%s: stray argument should be refused, err=%v", name, err)
 		}
 	}
 }
 
-// Regra 1 (preview antes de tudo): o prompt dizia "vai DELETAR os itens
-// acima" sem nada acima — a lista só aparecia DEPOIS do SIM.
+// Rule 1 (preview before anything): the prompt said "will DELETE the items
+// above" with nothing above — the list only appeared AFTER the SIM.
 func TestPromptComesAfterTheList(t *testing.T) {
 	marks := map[string]string{
 		"clean":               "User app cache",
 		"uninstall":           "FakeTool",
-		"uninstall-leftovers": "io.fantasma.app",
+		"uninstall-leftovers": "io.ghost.app",
 		"purge":               "node_modules",
 	}
 	for _, c := range gateCases() {
 		t.Run(c.name, func(t *testing.T) {
 			home := hermeticCLI(t)
 			c.setup(t, home)
-			if c.name == "uninstall" { // o que vai junto com --with-data também
+			if c.name == "uninstall" { // what goes along with --with-data too
 				seed(t, filepath.Join(home, "Library", "Caches", "io.cadu.faketool", "x"), time.Time{})
 			}
 			out := filepath.Join(t.TempDir(), "stdout")
@@ -275,36 +275,36 @@ func TestPromptComesAfterTheList(t *testing.T) {
 			f.Close()
 			data, _ := os.ReadFile(out)
 			text := string(data)
-			prompt := strings.Index(text, "Confirmar?")
+			prompt := strings.Index(text, "Confirm?")
 			if prompt < 0 {
-				t.Fatalf("sem prompt: %q", text)
+				t.Fatalf("no prompt: %q", text)
 			}
 			if !strings.Contains(text[:prompt], marks[c.name]) {
-				t.Errorf("o item afetado (%s) não aparece ANTES do prompt:\n%s", marks[c.name], text[:prompt])
+				t.Errorf("the affected item (%s) does not appear BEFORE the prompt:\n%s", marks[c.name], text[:prompt])
 			}
 			if c.name == "uninstall" && !strings.Contains(text[:prompt], "Caches/io.cadu.faketool") {
-				t.Errorf("leftovers do --with-data não aparecem antes do prompt:\n%s", text[:prompt])
+				t.Errorf("--with-data leftovers do not appear before the prompt:\n%s", text[:prompt])
 			}
 		})
 	}
 }
 
-// Regra 9: se o operations.log não puder ser escrito, o comando avisa
-// (erro e código de saída), em vez de seguir como se tudo tivesse sido
-// registrado.
+// Rule 9: if operations.log cannot be written, the command reports it
+// (error and exit code) instead of carrying on as if everything had been
+// recorded.
 func TestOplogFailureIsReported(t *testing.T) {
 	home := hermeticCLI(t)
 	seed(t, filepath.Join(home, "Library", "Caches", "FakeApp", "payload.bin"), time.Time{})
-	os.MkdirAll(filepath.Join(home, "Library", "Logs", "tatu", "operations.log"), 0o755) // não é arquivo
+	os.MkdirAll(filepath.Join(home, "Library", "Logs", "tatu", "operations.log"), 0o755) // not a file
 	stdinPipe(t)
 	err := cmdClean([]string{"--yes", "--json"})
 	if err == nil || !strings.Contains(err.Error(), "operations.log") {
-		t.Fatalf("falha do oplog deveria ser reportada, err=%v", err)
+		t.Fatalf("oplog failure should be reported, err=%v", err)
 	}
 }
 
-// Nome de arquivo .app é dado de terceiros: com ESC/CR dentro, a listagem
-// e o prompt de confirmação eram repintados pelo próprio nome.
+// A .app file name is third-party data: with ESC/CR inside, the listing
+// and the confirmation prompt used to be repainted by the name itself.
 func TestUntrustedNamesCannotInjectTerminalEscapes(t *testing.T) {
 	home := hermeticCLI(t)
 	evil := "Evil\x1b[2J\rApp"
@@ -326,7 +326,7 @@ func TestUntrustedNamesCannotInjectTerminalEscapes(t *testing.T) {
 	data, _ := os.ReadFile(out)
 	for _, bad := range []string{"\x1b[2J", "\r"} {
 		if strings.Contains(string(data), bad) {
-			t.Errorf("saída contém %q vindo do nome do app:\n%q", bad, data)
+			t.Errorf("output contains %q coming from the app name:\n%q", bad, data)
 		}
 	}
 }

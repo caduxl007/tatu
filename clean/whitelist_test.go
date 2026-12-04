@@ -22,8 +22,8 @@ func writeWhitelist(t *testing.T, content string) {
 	t.Cleanup(func() { os.Remove(p) })
 }
 
-// Whitelist protegendo o target exato: plano marca, execução é no-op,
-// arquivo intacto e oplog registra kept/whitelist.
+// Whitelist protecting the exact target: plan flags it, execution is a no-op,
+// file intact and the oplog records kept/whitelist.
 func TestWhitelistProtectsExactTarget(t *testing.T) {
 	home := newHome(t)
 	cache := seedCache(t, home, "Library/Caches/Precious", 4096)
@@ -50,8 +50,8 @@ func TestWhitelistProtectsExactTarget(t *testing.T) {
 	}
 }
 
-// Whitelist DENTRO do target (subdiretório) também protege o target
-// inteiro: não existe limpeza parcial v1 — errar para não deletar.
+// A whitelist entry INSIDE the target (subdirectory) also protects the whole
+// target: there is no partial cleanup in v1 — err on the side of not deleting.
 func TestWhitelistInsideTargetProtectsWhole(t *testing.T) {
 	home := newHome(t)
 	seedCache(t, home, "Library/Caches/BigApp/keep", 4096)
@@ -66,7 +66,7 @@ func TestWhitelistInsideTargetProtectsWhole(t *testing.T) {
 	}
 }
 
-// Whitelist mais ampla que o target (raiz) protege tudo sob ela.
+// A whitelist entry broader than the target (root) protects everything under it.
 func TestWhitelistRootProtectsNested(t *testing.T) {
 	newHome(t)
 	writeWhitelist(t, "~/Library/Caches\n")
@@ -82,7 +82,7 @@ func TestWhitelistRootProtectsNested(t *testing.T) {
 	}
 }
 
-// Fail-closed: whitelist existente mas ilegível = Plan retorna erro.
+// Fail-closed: existing but unreadable whitelist = Plan returns an error.
 func TestUnreadableWhitelistFailsClosed(t *testing.T) {
 	newHome(t)
 	writeWhitelist(t, "~/Library/Caches/X\n")
@@ -96,16 +96,16 @@ func TestUnreadableWhitelistFailsClosed(t *testing.T) {
 	}
 }
 
-// Linha inválida no arquivo também é fail-closed.
+// An invalid line in the file is also fail-closed.
 func TestMalformedWhitelistFailsClosed(t *testing.T) {
 	newHome(t)
-	writeWhitelist(t, "caminho-relativo-invalido\n")
+	writeWhitelist(t, "invalid-relative-path\n")
 	if _, err := Plan(DefaultTargets()); err == nil {
 		t.Fatal("expected Plan to fail-closed on malformed whitelist")
 	}
 }
 
-// Arquivo ausente = lista vazia, sem erro (comportamento padrão).
+// Missing file = empty list, no error (default behavior).
 func TestMissingWhitelistIsEmpty(t *testing.T) {
 	newHome(t)
 	wl, err := LoadWhitelist()
@@ -114,10 +114,10 @@ func TestMissingWhitelistIsEmpty(t *testing.T) {
 	}
 }
 
-// Comentários e linhas em branco são ignorados.
+// Comments and blank lines are ignored.
 func TestWhitelistComments(t *testing.T) {
 	newHome(t)
-	writeWhitelist(t, "# protegido à pedido\n\n~/Library/Caches/Precious\n# fim\n")
+	writeWhitelist(t, "# protected on request\n\n~/Library/Caches/Precious\n# fim\n")
 	wl, err := LoadWhitelist()
 	if err != nil {
 		t.Fatal(err)
@@ -127,9 +127,9 @@ func TestWhitelistComments(t *testing.T) {
 	}
 }
 
-// Whitelist é sagrada (regra 11): `~/Library/Caches/yarn` protege a pasta
-// real `Yarn` — mesma pasta no APFS. A comparação era de string e o Yarn
-// era apagado.
+// The whitelist is sacred (rule 11): `~/Library/Caches/yarn` protects the
+// real `Yarn` folder — the same folder on APFS. The comparison was
+// string-based and Yarn got deleted.
 func TestWhitelistMatchesIgnoringLetterCase(t *testing.T) {
 	home := newHome(t)
 	yarn := seedCache(t, home, "Library/Caches/Yarn", 100)
@@ -142,25 +142,25 @@ func TestWhitelistMatchesIgnoringLetterCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !plan[0].Whitelisted {
-		t.Fatalf("Yarn deveria estar protegido pela entrada 'yarn': %+v", plan[0])
+		t.Fatalf("Yarn should be protected by the 'yarn' entry: %+v", plan[0])
 	}
 	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
 	mustExist(t, filepath.Join(yarn, "payload.bin"))
 }
 
-// A execução não relia a whitelist: PlanItem montado à mão (lib) ou entrada
-// adicionada entre a prévia e o SIM não protegia nada (ADR-008/014).
+// Execution did not re-read the whitelist: a hand-built PlanItem (lib) or an
+// entry added between the preview and the YES protected nothing (ADR-008/014).
 func TestExecuteRechecksWhitelist(t *testing.T) {
 	home := newHome(t)
 	cache := seedCache(t, home, "Library/Caches/Keep", 100)
 	wl := filepath.Join(home, "wl")
 	targets := []Target{{ID: "keep", Kind: KindUserCache, Label: "Keep", Path: "~/Library/Caches/Keep"}}
 	opts := Options{WhitelistPath: wl}
-	plan, err := PlanWithOpts(context.Background(), targets, opts) // whitelist ainda vazia
+	plan, err := PlanWithOpts(context.Background(), targets, opts) // whitelist still empty
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(wl, []byte("~/Library/Caches/Keep\n"), 0o644) // protegido depois da prévia
+	os.WriteFile(wl, []byte("~/Library/Caches/Keep\n"), 0o644) // protected after the preview
 	ExecuteWithOpts(context.Background(), plan, false, nil, opts)
 	mustExist(t, filepath.Join(cache, "payload.bin"))
 }
@@ -172,28 +172,28 @@ func TestExecuteFailsClosedWhenWhitelistBreaksAfterPlan(t *testing.T) {
 	targets := []Target{{ID: "x", Kind: KindUserCache, Label: "X", Path: "~/Library/Caches/X"}}
 	opts := Options{WhitelistPath: wl}
 	plan, _ := PlanWithOpts(context.Background(), targets, opts)
-	os.WriteFile(wl, []byte("relativo/sem/til\n"), 0o644) // malformada
+	os.WriteFile(wl, []byte("relative/without/tilde\n"), 0o644) // malformed
 	total, _ := ExecuteWithOpts(context.Background(), plan, false, nil, opts)
 	if total != 0 {
-		t.Fatalf("whitelist ilegível na execução: apagou %d bytes", total)
+		t.Fatalf("unreadable whitelist at execution: deleted %d bytes", total)
 	}
 	mustExist(t, filepath.Join(cache, "payload.bin"))
 }
 
-// Symlink quebrado (dotfiles cujo alvo mudou, arquivo do iCloud não
-// baixado) dava ENOENT e virava "sem whitelist" — fail-open.
+// A broken symlink (dotfiles whose target changed, an iCloud file not
+// downloaded) gave ENOENT and became "no whitelist" — fail-open.
 func TestDanglingWhitelistSymlinkFailsClosed(t *testing.T) {
 	home := newHome(t)
 	wl := filepath.Join(home, "wl")
-	os.Symlink(filepath.Join(home, "sumiu", "whitelist"), wl)
+	os.Symlink(filepath.Join(home, "vanished", "whitelist"), wl)
 	_, err := PlanWithOpts(context.Background(), DefaultTargets(), Options{WhitelistPath: wl})
 	if !errors.Is(err, ErrWhitelistUnreadable) {
-		t.Fatalf("symlink quebrado deveria falhar fechado, err=%v", err)
+		t.Fatalf("a broken symlink should fail closed, err=%v", err)
 	}
 }
 
-// Entrada da whitelist que é um symlink protegia só o DESTINO; o próprio
-// link (dentro do cache) era apagado.
+// A whitelist entry that is a symlink protected only the DESTINATION; the
+// link itself (inside the cache) got deleted.
 func TestWhitelistedSymlinkItselfIsProtected(t *testing.T) {
 	home := newHome(t)
 	dest := seedCache(t, home, "Library/Logs/real", 10)
@@ -205,7 +205,7 @@ func TestWhitelistedSymlinkItselfIsProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !wl.Matches("~/Library/Caches/Keep") {
-		t.Error("o próprio link na whitelist deveria estar protegido")
+		t.Error("the link itself in the whitelist should be protected")
 	}
 }
 

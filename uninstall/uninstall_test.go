@@ -8,7 +8,7 @@ import (
 	"github.com/caduxl007/tatu/core"
 )
 
-// fakeApp cria um bundle .app mínimo com Info.plist XML válido.
+// fakeApp creates a minimal .app bundle with a valid XML Info.plist.
 func fakeApp(t *testing.T, home, name, bundleID, executable string) string {
 	t.Helper()
 	appPath := filepath.Join(home, "Applications", name+".app", "Contents")
@@ -32,7 +32,7 @@ func newHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	// Hermético: só o ~/Applications do HOME temporário.
+	// Hermetic: only the temporary HOME's ~/Applications.
 	origRoots := AppsRoots
 	AppsRoots = []string{"~/Applications"}
 	t.Cleanup(func() { AppsRoots = origRoots })
@@ -57,22 +57,22 @@ func TestListAppsFindsFake(t *testing.T) {
 		t.Fatalf("ListApps = %d apps, want 1", len(apps))
 	}
 	if apps[0].BundleID != "io.cadu.faketool" || apps[0].Name != "FakeTool" {
-		t.Fatalf("app lido errado: %+v", apps[0])
+		t.Fatalf("app read wrongly: %+v", apps[0])
 	}
 }
 
-// App SEM Info.plist não é listado: sem evidência de bundle, não desinstala.
+// An app WITHOUT an Info.plist is not listed: without bundle evidence, no uninstall.
 func TestListAppsSkipsBundleless(t *testing.T) {
 	home := newHome(t)
 	p := filepath.Join(home, "Applications", "Broken.app", "Contents")
 	os.MkdirAll(p, 0o755)
 	if apps := ListApps(); len(apps) != 0 {
-		t.Fatalf("ListApps = %d, want 0 para app sem Info.plist", len(apps))
+		t.Fatalf("ListApps = %d, want 0 for an app without Info.plist", len(apps))
 	}
 }
 
-// Leftovers ligados por bundle ID exato são encontrados; vizinhos com
-// prefixo parecido NÃO (vendor-prefix nunca casa).
+// Leftovers tied by exact bundle ID are found; neighbors with a similar
+// prefix are NOT (vendor-prefix never matches).
 func TestLeftoversExactEvidenceOnly(t *testing.T) {
 	home := newHome(t)
 	app := fakeApp(t, home, "FakeTool", "io.cadu.faketool", "FakeTool")
@@ -97,7 +97,7 @@ func TestLeftoversExactEvidenceOnly(t *testing.T) {
 		filepath.Join(home, "Library/Application Support/FakeTool"),
 	} {
 		if !got[want] {
-			t.Errorf("leftover faltando: %s", want)
+			t.Errorf("missing leftover: %s", want)
 		}
 	}
 	for _, not := range []string{
@@ -105,22 +105,22 @@ func TestLeftoversExactEvidenceOnly(t *testing.T) {
 		filepath.Join(home, "Library/Preferences/io.cadu.faketool.helper.plist"),
 	} {
 		if got[not] {
-			t.Errorf("leftover por prefixo NÃO deveria casar: %s", not)
+			t.Errorf("prefix leftover should NOT match: %s", not)
 		}
 	}
 	_ = app
 }
 
-// Bundle ID inexistente: erro claro, sem plano.
+// Nonexistent bundle ID: clear error, no plan.
 func TestPlanUninstallUnknownBundle(t *testing.T) {
 	newHome(t)
-	if _, err := PlanUninstall("io.nao.existe", false); err == nil {
+	if _, err := PlanUninstall("io.does.not.exist", false); err == nil {
 		t.Fatal("expected error for unknown bundle")
 	}
 }
 
-// Dry-run não move nada; execução real move bundle para a Lixeira e
-// preserva dados pessoais sem --with-data.
+// Dry-run moves nothing; a real run moves the bundle to the Trash and
+// preserves personal data without --with-data.
 func TestExecuteDryRunAndDefaultKeepsData(t *testing.T) {
 	home := newHome(t)
 	appPath := fakeApp(t, home, "FakeTool", "io.cadu.faketool", "FakeTool")
@@ -136,24 +136,24 @@ func TestExecuteDryRunAndDefaultKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(appPath); err != nil {
-		t.Fatalf("dry-run não deveria mover o bundle: %v", err)
+		t.Fatalf("dry-run should not move the bundle: %v", err)
 	}
 
 	if _, err := Execute(plan, false, log); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(appPath); !os.IsNotExist(err) {
-		t.Fatal("bundle deveria ter ido para a Lixeira")
+		t.Fatal("bundle should have gone to the Trash")
 	}
 	if _, err := os.Stat(filepath.Join(home, ".Trash", "FakeTool.app")); err != nil {
-		t.Fatalf("bundle não está na Lixeira: %v", err)
+		t.Fatalf("bundle is not in the Trash: %v", err)
 	}
 	if _, err := os.Stat(dataPath); err != nil {
-		t.Fatalf("dados pessoais deveriam ser mantidos sem --with-data: %v", err)
+		t.Fatalf("personal data should be kept without --with-data: %v", err)
 	}
 }
 
-// Com --with-data, leftovers vão para a Lixeira (recuperáveis).
+// With --with-data, leftovers go to the Trash (recoverable).
 func TestExecuteWithDataTrashesLeftovers(t *testing.T) {
 	home := newHome(t)
 	fakeApp(t, home, "FakeTool", "io.cadu.faketool", "FakeTool")
@@ -169,17 +169,17 @@ func TestExecuteWithDataTrashesLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(prefPath); !os.IsNotExist(err) {
-		t.Fatal("pref deveria ter sido removida")
+		t.Fatal("pref should have been removed")
 	}
 	if _, err := os.Stat(filepath.Join(home, ".Trash/io.cadu.faketool.plist")); err != nil {
-		t.Fatalf("pref não está na Lixeira: %v", err)
+		t.Fatalf("pref is not in the Trash: %v", err)
 	}
 }
 
-// App em execução: plano recusa e Execute falha sem mover nada.
+// Running app: the plan refuses and Execute fails without moving anything.
 func TestRunningAppRefused(t *testing.T) {
 	home := newHome(t)
-	appPath := fakeApp(t, home, "Finder", "io.cadu.fake-finder", "Finder") // Finder sempre roda
+	appPath := fakeApp(t, home, "Finder", "io.cadu.fake-finder", "Finder") // Finder is always running
 	plan, err := PlanUninstall("io.cadu.fake-finder", false)
 	if err != nil {
 		t.Fatal(err)
@@ -192,6 +192,6 @@ func TestRunningAppRefused(t *testing.T) {
 		t.Fatal("Execute should fail for refused plan")
 	}
 	if _, err := os.Stat(appPath); err != nil {
-		t.Fatalf("bundle não deveria ser tocado após recusa: %v", err)
+		t.Fatalf("bundle should not be touched after refusal: %v", err)
 	}
 }

@@ -9,9 +9,9 @@ on:
 permissions:
   contents: read
 
-# Ações de terceiros fixadas por SHA de commit (tag é mutável: uma tag
-# movida rodaria código novo com as permissões do job). Comentário = versão
-# para quem for atualizar. ADR-024.
+# Third-party actions pinned by commit SHA (a tag is mutable: a moved tag
+# would run new code with the job's permissions). Comment = version, for
+# whoever updates them. ADR-024.
 jobs:
   check:
     runs-on: macos-latest
@@ -32,12 +32,12 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Build
         run: make build
-      - name: Installer end-to-end (release local, file://)
+      - name: Installer end-to-end (local release, file://)
         run: scripts/test-install.sh
       - name: App tests (Swift)
         working-directory: app/TatuBar
         run: swift test
-      - name: Smoke (dry-run only, nunca limpeza real)
+      - name: Smoke (dry-run only, never a real cleanup)
         run: |
           ./bin/tatu version
           ./bin/tatu clean --dry-run --json > /dev/null && echo "dry-run ok"
@@ -48,7 +48,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     permissions:
-      contents: write     # criar a release
+      contents: write     # create the release
       id-token: write     # attestation (OIDC)
       attestations: write
     steps:
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false # nada de cache restaurado no job que publica
+          cache: false # no restored cache in the job that publishes
       - name: Build release binaries + checksums
         run: scripts/release.sh "${GITHUB_REF_NAME}" dist
       - name: Vulnerabilities in the shipped binaries

@@ -1,5 +1,5 @@
-// Package status coleta métricas de saúde do sistema (read-only):
-// disco via Statfs, memória via vm_stat. Collect degrada (collect_errors)
-// em vez de falhar; Watch emite snapshots NDJSON periódicos, com hostname
-// cacheado e intervalo clampado.
+// Package status collects system health metrics (read-only): disk via
+// Statfs, memory via vm_stat. Collect degrades (collect_errors) instead of
+// failing; Watch emits periodic NDJSON snapshots, with a cached hostname
+// and a clamped interval.
 package status

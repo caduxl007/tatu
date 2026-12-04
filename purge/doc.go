@@ -1,9 +1,9 @@
-// Package purge encontra artifacts rebuildáveis de projetos
-// (node_modules, target, dist…) com regra de idade e proteções.
+// Package purge finds rebuildable project artifacts
+// (node_modules, target, dist…) with an age rule and protections.
 //
-// Proteções (ADR-011): artifact com .git aninhado, chave de deploy ou
-// idade não verificável NUNCA é elegível. Idade = atividade mais recente
-// dentro do artifact. Raízes configuráveis em ~/.config/tatu/purge_roots
-// (ilegível = aborto, fail-closed) ou injetadas via DiscoverRoots.
-// A deleção física é core.PurgeRemove (funil + oplog).
+// Protections (ADR-011): an artifact with a nested .git, a deploy key or
+// an unverifiable age is NEVER eligible. Age = most recent activity
+// inside the artifact. Roots are configurable in ~/.config/tatu/purge_roots
+// (unreadable = abort, fail-closed) or injected via DiscoverRoots.
+// Physical deletion is core.PurgeRemove (funnel + oplog).
 package purge

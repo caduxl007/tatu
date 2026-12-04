@@ -28,14 +28,14 @@ func TestValidateCleanPathRejectsSystem(t *testing.T) {
 }
 
 func TestValidateCleanPathRejectsEscape(t *testing.T) {
-	// symlink apontando para fora das raízes permitidas
+	// symlink pointing outside the allowed roots
 	if err := ValidateCleanPath("~/Library/Caches/../../../System"); err == nil {
 		t.Fatal("expected refusal for traversal escape")
 	}
 }
 
-// Symlink REAL de dentro da allowlist apontando para fora: a validação
-// decide pelo destino resolvido —Traversal léxico (../../../) não basta.
+// REAL symlink from inside the allowlist pointing outside: validation
+// decides by the resolved destination — lexical traversal (../../../) is not enough.
 func TestValidateCleanPathRealSymlinkEscape(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -43,32 +43,32 @@ func TestValidateCleanPathRealSymlinkEscape(t *testing.T) {
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	outside := filepath.Join(home, "Documents", "secreto")
+	outside := filepath.Join(home, "Documents", "secret")
 	os.MkdirAll(outside, 0o755)
-	link := filepath.Join(cache, "ponteiro")
+	link := filepath.Join(cache, "pointer")
 	if err := os.Symlink(outside, link); err != nil {
-		t.Skip("symlink indisponível")
+		t.Skip("symlink unavailable")
 	}
 	if err := ValidateCleanPath(link); err == nil {
-		t.Fatal("symlink para fora da allowlist deve ser recusado")
+		t.Fatal("symlink outside the allowlist must be refused")
 	}
-	// o alvo legítimo continua válido
+	// the legitimate target remains valid
 	if err := ValidateCleanPath(cache); err != nil {
-		t.Fatalf("cache legítimo recusado: %v", err)
+		t.Fatalf("legitimate cache refused: %v", err)
 	}
 }
 
-// HomeDir injetado valida contra o home injetado, não o do processo.
+// An injected home validates against the injected home, not the process one.
 func TestValidateCleanPathInInjectedHome(t *testing.T) {
 	homeA := t.TempDir()
 	homeB := t.TempDir()
 	cacheA := filepath.Join(homeA, "Library", "Caches", "App")
 	os.MkdirAll(cacheA, 0o755)
 	if err := ValidateCleanPathIn(homeA, cacheA); err != nil {
-		t.Fatalf("sob home injetado deveria validar: %v", err)
+		t.Fatalf("under the injected home it should validate: %v", err)
 	}
 	if err := ValidateCleanPathIn(homeB, cacheA); err == nil {
-		t.Fatal("fora do home injetado deveria recusar")
+		t.Fatal("outside the injected home it should refuse")
 	}
 }
 
@@ -80,10 +80,10 @@ func TestPathWithinEdges(t *testing.T) {
 		{"/Users/a", "/", true},
 		{"/Users/a/b", "/Users/a", true},
 		{"/Users/a", "/Users/a", true},
-		{"/Users/ab", "/Users/a", false}, // prefixo sem separador não conta
-		{"/USERS/A/x", "/Users/a", true}, // caixa diferente
+		{"/Users/ab", "/Users/a", false}, // prefix without a separator does not count
+		{"/USERS/A/x", "/Users/a", true}, // different case
 		{"/Users", "/Users/a", false},
-		{"/nao/existe/x", "/nao/existe", true},
+		{"/does/not/exist/x", "/does/not/exist", true},
 	}
 	for _, c := range cases {
 		if got := PathWithin(c.p, c.dir); got != c.want {
@@ -92,27 +92,27 @@ func TestPathWithinEdges(t *testing.T) {
 	}
 }
 
-// HOME "/" (ou relativo, ou ausente com cwd "/") transformava a allowlist
-// em /Library/* do SISTEMA. Home inseguro = recusa tudo (fail-closed).
+// HOME "/" (or relative, or missing with cwd "/") turned the allowlist
+// into the SYSTEM's /Library/*. Unsafe home = refuse everything (fail-closed).
 func TestUnsafeHomeRefusesEverything(t *testing.T) {
-	for _, home := range []string{"/", "relativo", "/nao/existe/home"} {
+	for _, home := range []string{"/", "relative", "/does/not/exist/home"} {
 		if err := ValidateCleanPathIn(home, "/Library/Caches/com.foo"); err == nil {
-			t.Errorf("home %q: /Library/Caches do sistema aceito", home)
+			t.Errorf("home %q: system /Library/Caches accepted", home)
 		}
 		if err := ValidateCleanPathIn(home, "~/Library/Caches/com.foo"); err == nil {
-			t.Errorf("home %q: ~/Library/Caches aceito", home)
+			t.Errorf("home %q: ~/Library/Caches accepted", home)
 		}
 	}
 	t.Setenv("HOME", "")
 	if err := ValidateCleanPath("~/Library/Caches/com.foo"); err == nil {
-		t.Error("HOME ausente: caminho aceito")
+		t.Error("HOME missing: path accepted")
 	}
 	if err := ValidatePurgeRoot("/Users/x/www"); err == nil {
-		t.Error("HOME ausente: raiz de purge aceita")
+		t.Error("HOME missing: purge root accepted")
 	}
 }
 
-// Defesa em profundidade: o funil recusa o diretório do próprio oplog.
+// Defense in depth: the funnel refuses the oplog's own directory.
 func TestFunnelRefusesOwnOplogDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -120,18 +120,18 @@ func TestFunnelRefusesOwnOplogDir(t *testing.T) {
 	os.MkdirAll(dir, 0o700)
 	os.WriteFile(filepath.Join(dir, "operations.log"), []byte("{}\n"), 0o600)
 	if err := RemoveCleanPathIn("", dir); err == nil {
-		t.Error("RemoveCleanPathIn apagou o diretório do operations.log")
+		t.Error("RemoveCleanPathIn deleted the operations.log directory")
 	}
 	if _, err := TrashCleanPathIn("", dir); err == nil {
-		t.Error("TrashCleanPathIn moveu o diretório do operations.log")
+		t.Error("TrashCleanPathIn moved the operations.log directory")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "operations.log")); err != nil {
-		t.Fatal("operations.log sumiu")
+		t.Fatal("operations.log vanished")
 	}
 }
 
-// RemoveCleanPathIn validava o caminho EXPANDIDO (~ → home) mas apagava a
-// string crua: "~/Library/Caches/X" apagava ./~/Library/Caches/X do cwd.
+// RemoveCleanPathIn used to validate the EXPANDED path (~ → home) but deleted
+// the raw string: "~/Library/Caches/X" deleted ./~/Library/Caches/X from the cwd.
 func TestFunnelRemovesExactlyWhatItValidated(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -148,18 +148,18 @@ func TestFunnelRemovesExactlyWhatItValidated(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(decoy); err != nil {
-		t.Error("apagou o caminho relativo do cwd em vez do validado")
+		t.Error("deleted the cwd-relative path instead of the validated one")
 	}
 	if _, err := os.Stat(real); err == nil {
-		t.Error("o caminho validado deveria ter sido removido")
+		t.Error("the validated path should have been removed")
 	}
 	if err := RemoveCleanPathIn("", "Library/Caches/X"); err == nil {
-		t.Error("caminho relativo deveria ser recusado")
+		t.Error("relative path should be refused")
 	}
 }
 
-// Raiz permitida que é symlink (~/Library/Logs -> ~) alargava a allowlist:
-// o target user-logs limparia o home inteiro.
+// An allowed root that is a symlink (~/Library/Logs -> ~) used to widen the
+// allowlist: the user-logs target would clean the entire home.
 func TestSymlinkedAllowedRootIsRefused(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -167,9 +167,9 @@ func TestSymlinkedAllowedRootIsRefused(t *testing.T) {
 	os.MkdirAll(filepath.Join(home, "Documents"), 0o755)
 	os.Symlink(home, filepath.Join(home, "Library", "Logs"))
 	if err := ValidateCleanPath("~/Library/Logs/Documents"); err == nil {
-		t.Error("raiz permitida symlinkada não pode validar nada")
+		t.Error("a symlinked allowed root cannot validate anything")
 	}
 	if err := ValidateCleanPath("~/Library/Logs"); err == nil {
-		t.Error("raiz permitida symlinkada não pode validar a si mesma")
+		t.Error("a symlinked allowed root cannot validate itself")
 	}
 }

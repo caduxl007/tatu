@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// OpMode descreve como a operação foi executada.
+// OpMode describes how the operation was carried out.
 type OpMode string
 
 const (
@@ -19,8 +19,8 @@ const (
 	ModeSkipped   OpMode = "skipped"
 )
 
-// OpRecord é uma linha do operations.log (JSONL): toda ação que muda a
-// máquina deixa um registro.
+// OpRecord is one line of operations.log (JSONL): every action that
+// changes the machine leaves a record.
 type OpRecord struct {
 	Time   time.Time `json:"time"`
 	Mode   OpMode    `json:"mode"`
@@ -30,29 +30,29 @@ type OpRecord struct {
 	Reason string    `json:"reason,omitempty"`
 }
 
-// OpLog é o log de operações persistente. Guarda a primeira falha de
-// escrita (Err): a operação segue, mas quem chamou TEM que avisar (regra 9).
+// OpLog is the persistent operations log. It keeps the first write failure
+// (Err): the operation proceeds, but the caller MUST warn (rule 9).
 type OpLog struct {
 	path string
 	mu   sync.Mutex
 	err  error
 }
 
-// Err devolve a primeira falha de escrita, se houve.
+// Err returns the first write failure, if any.
 func (l *OpLog) Err() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.err
 }
 
-// OpLogDir é o diretório do operations.log (~/Library/Logs/tatu). Fica
-// DENTRO de uma raiz limpável (~/Library/Logs): clean e funil o tratam como
-// intocável (ADR-027).
+// OpLogDir is the directory of operations.log (~/Library/Logs/tatu). It sits
+// INSIDE a cleanable root (~/Library/Logs): clean and the funnel treat it as
+// untouchable (ADR-027).
 func OpLogDir(homeOpt string) string {
 	return filepath.Join(homeOrEnv(homeOpt), "Library", "Logs", "tatu")
 }
 
-// NewOpLog cria o log em ~/Library/Logs/tatu/operations.log.
+// NewOpLog creates the log at ~/Library/Logs/tatu/operations.log.
 func NewOpLog() (*OpLog, error) {
 	if _, err := homeDir(); err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func NewOpLog() (*OpLog, error) {
 	return NewOpLogAt(filepath.Join(OpLogDir(""), "operations.log"))
 }
 
-// NewOpLogAt cria o log num caminho injetado (embutidores da lib).
+// NewOpLogAt creates the log at an injected path (lib embedders).
 func NewOpLogAt(path string) (*OpLog, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func NewOpLogAt(path string) (*OpLog, error) {
 	return &OpLog{path: path}, nil
 }
 
-// Append escreve um registro. Falha de log avisa, não derruba a operação.
+// Append writes a record. A log failure warns, it does not abort the operation.
 func (l *OpLog) Append(r OpRecord) error {
 	if r.Time.IsZero() {
 		r.Time = time.Now()
@@ -85,7 +85,7 @@ func (l *OpLog) Append(r OpRecord) error {
 }
 
 func (l *OpLog) write(r OpRecord) error {
-	// 0600: caminhos de arquivos do usuário não são para outros usuários
+	// 0600: the user's file paths are not meant for other users
 	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("oplog %s: %w", l.path, err)
@@ -97,7 +97,7 @@ func (l *OpLog) write(r OpRecord) error {
 	return nil
 }
 
-// Read retorna todos os registros em ordem cronológica.
+// Read returns all records in chronological order.
 func (l *OpLog) Read() ([]OpRecord, error) {
 	data, err := os.ReadFile(l.path)
 	if os.IsNotExist(err) {

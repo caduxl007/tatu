@@ -1,7 +1,7 @@
-// Package uninstall remove apps com seus leftovers, com evidência exata
-// de bundle (ADR-010): matching exato por bundle ID ou nome do app,
-// nunca vendor-prefix ou wildcard; tudo para a Lixeira; app em execução
-// é recusado; Group Containers ficam de fora; dados pessoais só com
-// WithData. FindOrphans cobre apps já desinstalados, com guardas
-// anti-falso-positivo (ADR-013).
+// Package uninstall removes apps along with their leftovers, backed by exact
+// bundle evidence (ADR-010): exact matching by bundle ID or app name,
+// never vendor prefixes or wildcards; everything goes to the Trash; a
+// running app is refused; Group Containers are left alone; personal data
+// only with WithData. FindOrphans covers apps that are already
+// uninstalled, with false-positive guards (ADR-013).
 package uninstall

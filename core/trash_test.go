@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// Leftovers de um app costumam ter o MESMO basename (Caches/<id>,
-// WebKit/<id>, Containers/<id>…) e são movidos no mesmo milissegundo.
-// Cada um precisa de um destino próprio na Lixeira: nem erro no meio do
-// lote, nem sobrescrita silenciosa de um item já na Lixeira.
+// An app's leftovers usually have the SAME basename (Caches/<id>,
+// WebKit/<id>, Containers/<id>…) and are moved in the same millisecond.
+// Each needs its own destination in the Trash: neither an error midway
+// through the batch nor a silent overwrite of an item already in the Trash.
 func TestMoveToTrashSameBasenameDirs(t *testing.T) {
 	home := t.TempDir()
 	const id = "io.cadu.coll"
@@ -19,7 +19,7 @@ func TestMoveToTrashSameBasenameDirs(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "origem"), []byte(d), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "origin"), []byte(d), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		srcs = append(srcs, dir)
@@ -31,7 +31,7 @@ func TestMoveToTrashSameBasenameDirs(t *testing.T) {
 			t.Fatalf("MoveToTrashIn(%s): %v", src, err)
 		}
 		if seen[dst] {
-			t.Fatalf("destino repetido na Lixeira: %s", dst)
+			t.Fatalf("duplicate destination in the Trash: %s", dst)
 		}
 		seen[dst] = true
 	}
@@ -60,8 +60,8 @@ func TestMoveToTrashSameBasenameFilesNeverOverwrite(t *testing.T) {
 	assertTrashHolds(t, home, len(srcs))
 }
 
-// assertTrashHolds verifica que a Lixeira tem exatamente want itens e
-// que nenhum conteúdo foi perdido (cada origem distinta sobreviveu).
+// assertTrashHolds checks that the Trash has exactly want items and that
+// no content was lost (each distinct origin survived).
 func assertTrashHolds(t *testing.T, home string, want int) {
 	t.Helper()
 	trash := filepath.Join(home, ".Trash")
@@ -74,32 +74,32 @@ func assertTrashHolds(t *testing.T, home string, want int) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		t.Fatalf("Lixeira tem %d itens, want %d: %v", len(entries), want, names)
+		t.Fatalf("Trash has %d items, want %d: %v", len(entries), want, names)
 	}
 	contents := map[string]bool{}
 	for _, e := range entries {
 		p := filepath.Join(trash, e.Name())
 		if e.IsDir() {
-			p = filepath.Join(p, "origem")
+			p = filepath.Join(p, "origin")
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {
-			t.Fatalf("item na Lixeira ilegível %s: %v", e.Name(), err)
+			t.Fatalf("unreadable item in the Trash %s: %v", e.Name(), err)
 		}
 		contents[string(data)] = true
 	}
 	if len(contents) != want {
-		t.Fatalf("conteúdo perdido/sobrescrito: %d origens distintas, want %d", len(contents), want)
+		t.Fatalf("content lost/overwritten: %d distinct origins, want %d", len(contents), want)
 	}
 }
 
 func TestMoveToTrashMissingSourceLeavesNoPlaceholder(t *testing.T) {
 	home := t.TempDir()
-	if _, err := MoveToTrashIn(home, filepath.Join(home, "nao-existe")); err == nil {
-		t.Fatal("esperava erro para origem inexistente")
+	if _, err := MoveToTrashIn(home, filepath.Join(home, "does-not-exist")); err == nil {
+		t.Fatal("expected an error for a nonexistent source")
 	}
 	entries, _ := os.ReadDir(filepath.Join(home, ".Trash"))
 	if len(entries) != 0 {
-		t.Fatalf("Lixeira deveria estar vazia, tem %d itens", len(entries))
+		t.Fatalf("Trash should be empty, has %d items", len(entries))
 	}
 }

@@ -9,29 +9,29 @@ import (
 	"time"
 )
 
-// homeDir respeita $HOME (os.UserHomeDir), o que permite testes herméticos.
+// homeDir honours $HOME (os.UserHomeDir), which enables hermetic tests.
 func homeDir() (string, error) {
 	return os.UserHomeDir()
 }
 
-// TrashPath retorna o caminho da Lixeira do usuário ($HOME/.Trash).
+// TrashPath returns the path of the user's Trash ($HOME/.Trash).
 func TrashPath() (string, error) {
 	return TrashPathIn("")
 }
 
-// TrashPathIn é TrashPath com home injetado ("" = $HOME).
+// TrashPathIn is TrashPath with an injected home ("" = $HOME).
 func TrashPathIn(homeOpt string) (string, error) {
 	return filepath.Join(homeOrEnv(homeOpt), ".Trash"), nil
 }
 
-// MoveToTrash move path para a Lixeira com nome único em colisão.
-// Aceita ~ e resolve symlinks. Retorna o destino final na Lixeira.
+// MoveToTrash moves path to the Trash, using a unique name on collision.
+// Accepts ~ and resolves symlinks. Returns the final destination in the Trash.
 func MoveToTrash(path string) (string, error) {
 	return MoveToTrashIn("", path)
 }
 
-// MoveToTrashIn é MoveToTrash com home injetado ("" = $HOME) — a
-// Lixeira é sempre a do home informado, nunca a do processo.
+// MoveToTrashIn is MoveToTrash with an injected home ("" = $HOME) — the
+// Trash is always the one of the given home, never the process's.
 func MoveToTrashIn(homeOpt, path string) (string, error) {
 	trash, err := TrashPathIn(homeOpt)
 	if err != nil {
@@ -61,19 +61,19 @@ func MoveToTrashIn(homeOpt, path string) (string, error) {
 			return "", err
 		}
 	}
-	return "", fmt.Errorf("lixeira: sem nome livre para %q após %d tentativas", base, maxTrashNameTries)
+	return "", fmt.Errorf("trash: no free name for %q after %d attempts", base, maxTrashNameTries)
 }
 
-// maxTrashNameTries limita a busca por nome livre na Lixeira.
+// maxTrashNameTries bounds the search for a free name in the Trash.
 const maxTrashNameTries = 1000
 
-var errTrashNameTaken = errors.New("nome ocupado na Lixeira")
+var errTrashNameTaken = errors.New("name already taken in the Trash")
 
-// trashName gera o i-ésimo candidato: base, "stem HH-MM-SS.mmm.ext",
-// "stem HH-MM-SS.mmm N.ext"… Leftovers com o mesmo basename (Caches/<id>,
-// WebKit/<id>…) são movidos no mesmo milissegundo; o timestamp sozinho
-// colidia — diretório falhava no meio do lote, arquivo SOBRESCREVIA o
-// item anterior já na Lixeira.
+// trashName generates the i-th candidate: base, "stem HH-MM-SS.mmm.ext",
+// "stem HH-MM-SS.mmm N.ext"… Leftovers with the same basename (Caches/<id>,
+// WebKit/<id>…) are moved in the same millisecond; the timestamp alone
+// collided — a directory failed mid-batch, a file OVERWROTE the previous
+// item already in the Trash.
 func trashName(base string, i int) string {
 	if i == 0 {
 		return base
@@ -87,9 +87,9 @@ func trashName(base string, i int) string {
 	return fmt.Sprintf("%s %s %d%s", stem, stamp, i, ext)
 }
 
-// renameFileNoClobber: rename(2) de arquivo SOBRESCREVE o destino, então
-// o nome é reservado atomicamente com um placeholder O_EXCL e o rename só
-// substitui esse placeholder vazio, nunca um item já na Lixeira.
+// renameFileNoClobber: rename(2) of a file OVERWRITES the destination, so
+// the name is reserved atomically with an O_EXCL placeholder and the rename
+// only replaces that empty placeholder, never an item already in the Trash.
 func renameFileNoClobber(src, dst string) error {
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if os.IsExist(err) {
@@ -100,15 +100,15 @@ func renameFileNoClobber(src, dst string) error {
 	}
 	f.Close()
 	if err := os.Rename(src, dst); err != nil {
-		os.Remove(dst) // só o placeholder vazio criado acima
+		os.Remove(dst) // only the empty placeholder created above
 		return err
 	}
 	return nil
 }
 
-// renameDirNoClobber: rename(2) de diretório não sobrescreve conteúdo
-// (destino não vazio → ENOTEMPTY/EEXIST, arquivo → ENOTDIR). Falha com o
-// destino existente = nome ocupado, tenta o próximo.
+// renameDirNoClobber: rename(2) of a directory does not overwrite content
+// (non-empty destination → ENOTEMPTY/EEXIST, file → ENOTDIR). A failure with
+// the destination existing = name taken, try the next one.
 func renameDirNoClobber(src, dst string) error {
 	err := os.Rename(src, dst)
 	if err == nil {

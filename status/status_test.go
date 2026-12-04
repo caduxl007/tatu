@@ -17,7 +17,7 @@ Pages wired down:                      100000.`
 		t.Fatalf("parseVMStat pages = %d, want 605000", got)
 	}
 	if pageSize != 0 {
-		t.Fatalf("sem cabeçalho de page size, pageSize = %d, want 0", pageSize)
+		t.Fatalf("without a page size header, pageSize = %d, want 0", pageSize)
 	}
 }
 
@@ -28,9 +28,9 @@ func TestParseVMStatEmpty(t *testing.T) {
 	}
 }
 
-// O cabeçalho traz o page size REAL (4KB em Intel, 16KB em ARM).
+// The header carries the REAL page size (4KB on Intel, 16KB on ARM).
 func TestParseVMStatPageSize(t *testing.T) {
-	out := `Mach VM page size of 4096 bytes: 16KB in ARM, 4KB em Intel
+	out := `Mach VM page size of 4096 bytes: 16KB in ARM, 4KB on Intel
 Pages active:                          100.`
 	got, pageSize := parseVMStat(out)
 	if got != 100 || pageSize != 4096 {

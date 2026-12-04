@@ -1,6 +1,6 @@
-// Package ui fornece feedback de terminal animado (spinner, seções,
-// picker multi-seleção e banner/mascote pixel art): denso, uma tela,
-// atualização ao vivo. TTY-aware — em pipe/JSON a animação e o mascote
-// viram no-op/texto puro e o spinner escreve em stderr, então stdout
-// permanece parseável.
+// Package ui provides animated terminal feedback (spinner, sections,
+// multi-select picker and pixel art banner/mascot): dense, one screen,
+// live updates. TTY-aware — on a pipe/JSON the animation and the mascot
+// become no-ops/plain text and the spinner writes to stderr, so stdout
+// stays parseable.
 package ui

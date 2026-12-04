@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// O comando de instalação roda código de quem controla o repositório: dono
-// errado = execução de código de terceiros (ADR-020). O caminho do módulo é
-// a fonte de verdade; instalador, README e app têm que apontar para ele, e
-// nenhum resquício de outro dono pode sobrar.
+// The install command runs code from whoever controls the repository: the
+// wrong owner = running third-party code (ADR-020). The module path is the
+// source of truth; installer, README and app must point to it, and no
+// leftover from another owner may remain.
 func TestDistributionPointsAtModuleRepo(t *testing.T) {
 	gomod, err := os.ReadFile("go.mod")
 	if err != nil {
@@ -18,11 +18,11 @@ func TestDistributionPointsAtModuleRepo(t *testing.T) {
 	}
 	m := regexp.MustCompile(`(?m)^module github\.com/([^/\s]+)/([^/\s]+)$`).FindStringSubmatch(string(gomod))
 	if m == nil {
-		t.Fatal("go.mod sem module github.com/<dono>/<repo>")
+		t.Fatal("go.mod has no module github.com/<owner>/<repo>")
 	}
 	repo := m[1] + "/" + m[2]
 	if m[1] != "caduxl007" {
-		t.Fatalf("dono do módulo = %q; o repositório do projeto é caduxl007/tatu", m[1])
+		t.Fatalf("module owner = %q; the project repository is caduxl007/tatu", m[1])
 	}
 
 	must := map[string]string{
@@ -36,7 +36,7 @@ func TestDistributionPointsAtModuleRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(data), want) {
-			t.Errorf("%s não contém %q", file, want)
+			t.Errorf("%s does not contain %q", file, want)
 		}
 	}
 
@@ -48,7 +48,7 @@ func TestDistributionPointsAtModuleRepo(t *testing.T) {
 			continue
 		}
 		if loc := stale.FindIndex(data); loc != nil {
-			t.Errorf("%s ainda aponta para github.com/cadu/ (outra pessoa)", file)
+			t.Errorf("%s still points to github.com/cadu/ (someone else)", file)
 		}
 	}
 }

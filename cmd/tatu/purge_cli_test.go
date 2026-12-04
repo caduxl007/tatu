@@ -10,8 +10,8 @@ import (
 	"github.com/caduxl007/tatu/purge"
 )
 
-// Raiz insegura (ADR-016) não é "roots ilegíveis": a mensagem precisa
-// nomear a causa certa para o usuário saber o que corrigir.
+// An unsafe root (ADR-016) is not "roots unreadable": the message must
+// name the right cause so the user knows what to fix.
 func TestPurgeUnsafeRootMessage(t *testing.T) {
 	home := hermeticCLI(t)
 	cfg := filepath.Join(home, ".config", "tatu", "purge_roots")
@@ -32,7 +32,7 @@ func TestPurgeUnsafeRootMessage(t *testing.T) {
 		t.Fatalf("err = %v, want ErrUnsafeRoot", runErr)
 	}
 	out, _ := os.ReadFile(errFile.Name())
-	if strings.Contains(string(out), "ilegíveis") || !strings.Contains(string(out), "insegura") {
-		t.Fatalf("mensagem deveria nomear raiz insegura, got %q", out)
+	if strings.Contains(string(out), "unreadable") || !strings.Contains(string(out), "unsafe") {
+		t.Fatalf("message should name the unsafe root, got %q", out)
 	}
 }

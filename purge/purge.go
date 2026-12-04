@@ -1,7 +1,7 @@
-// Package purge encontra artefatos rebuildáveis de projetos (node_modules,
-// target, dist…) com regra de idade. Proteções (ADR-011/017): artifact com
-// .git aninhado, chave de deploy, arquivo versionado no repo pai ou idade
-// não verificável NUNCA é candidato. Idade = atividade mais recente dentro do artifact (scan.Entry.ModTime).
+// Package purge finds rebuildable project artifacts (node_modules,
+// target, dist…) with an age rule. Protections (ADR-011/017): an artifact with a
+// nested .git, a deploy key, a file tracked in the parent repo or an unverifiable
+// age is NEVER a candidate. Age = most recent activity inside the artifact (scan.Entry.ModTime).
 package purge
 
 import (
@@ -20,30 +20,30 @@ import (
 	"github.com/caduxl007/tatu/ui"
 )
 
-// DefaultRoots são as raízes de projetos escaneadas quando não há config.
+// DefaultRoots are the project roots scanned when there is no config.
 var DefaultRoots = []string{
 	"~/Projects", "~/GitHub", "~/dev", "~/src", "~/code", "~/www",
 }
 
-// Artifacts são os nomes de diretório procurados na descoberta.
-// "build" e "dist" são permitidos SÓ com as proteções de .git/chaves,
-// porque teoricamente podem conter arquivo autoral. O funil
-// (core.PurgeRemove) só apaga os nomes de core.PurgeArtifactNames —
-// acrescentar nomes aqui muda o que aparece, não o que pode ser apagado.
+// Artifacts are the directory names searched for during discovery.
+// "build" and "dist" are allowed ONLY with the .git/key protections,
+// because in theory they may contain authored files. The funnel
+// (core.PurgeRemove) only deletes the names in core.PurgeArtifactNames —
+// adding names here changes what shows up, not what can be deleted.
 var Artifacts = core.PurgeArtifactNames()
 
-// KeyPatterns: arquivo com um desses nomes dentro do artifact = protegido.
+// KeyPatterns: a file with one of these names inside the artifact = protected.
 var KeyPatterns = []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_x25519"}
 
-// ConfigPath é o arquivo de raízes customizadas (um caminho por linha).
-// Presente e legível = substitui DefaultRoots. Presente e ilegível = erro
-// (fail-closed, mesma regra da whitelist).
+// ConfigPath is the custom roots file (one path per line).
+// Present and readable = replaces DefaultRoots. Present and unreadable = error
+// (fail-closed, same rule as the whitelist).
 func ConfigPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".config", "tatu", "purge_roots")
 }
 
-// Roots resolve as raízes ativas.
+// Roots resolves the active roots.
 func Roots() ([]string, error) {
 	data, err := os.ReadFile(ConfigPath())
 	if os.IsNotExist(err) {
@@ -69,44 +69,44 @@ func Roots() ([]string, error) {
 	return roots, nil
 }
 
-// ErrRootsUnreadable é a sentinela de purge_roots existente mas ilegível
-// (fail-closed: o purge aborta em vez de escanear raízes default).
+// ErrRootsUnreadable is the sentinel for a purge_roots that exists but is unreadable
+// (fail-closed: purge aborts instead of scanning the default roots).
 var ErrRootsUnreadable = errors.New("purge roots unreadable")
 
-// ErrUnsafeRoot é a sentinela de raiz ampla demais (~, /, ancestral do
-// home, ~/Library, relativa): o purge aborta inteiro (ADR-016).
+// ErrUnsafeRoot is the sentinel for a root that is too broad (~, /, an ancestor of
+// home, ~/Library, relative): purge aborts entirely (ADR-016).
 var ErrUnsafeRoot = errors.New("unsafe purge root")
 
-// validateRoots recusa o conjunto se QUALQUER raiz for insegura — uma
-// linha errada não vira "escaneia o resto" (mesma regra da whitelist).
+// validateRoots refuses the whole set if ANY root is unsafe — one bad
+// line doesn't turn into "scan the rest" (same rule as the whitelist).
 func validateRoots(roots []string) error {
 	for _, r := range roots {
 		if err := core.ValidatePurgeRoot(r); err != nil {
-			return fmt.Errorf("%w: %v — use pastas de projetos (ex.: ~/www)", ErrUnsafeRoot, err)
+			return fmt.Errorf("%w: %v — use project folders (e.g. ~/www)", ErrUnsafeRoot, err)
 		}
 	}
 	return nil
 }
 
-// keyExtensions: chave privada/certificado com chave (minúsculas; o nome é
-// comparado sem caixa). Qualquer um dentro do artifact = protegido.
+// keyExtensions: private key/certificate with key (lowercase; the name is
+// compared case-insensitively). Any of them inside the artifact = protected.
 var keyExtensions = []string{".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".ppk", ".p8", ".mobileprovision"}
 
-// Artifact é um candidato encontrado.
+// Artifact is a candidate found.
 type Artifact struct {
-	Project  string        `json:"project"` // raiz do projeto (~/…)
+	Project  string        `json:"project"` // project root (~/…)
 	Name     string        `json:"name"`    // node_modules, target…
 	Path     string        `json:"path"`
 	Size     int64         `json:"size"`
 	Files    int64         `json:"files"`
 	Idle     time.Duration `json:"idle"`
 	Eligible bool          `json:"eligible"`
-	Reason   string        `json:"reason,omitempty"` // por que não é elegível
+	Reason   string        `json:"reason,omitempty"` // why it is not eligible
 }
 
-// Discover escaneia as raízes configuradas (até maxDepth níveis)
-// procurando artifacts. onProject é chamado ao terminar cada raiz.
-// Cancelável via contexto (parcial honesto).
+// Discover scans the configured roots (up to maxDepth levels)
+// looking for artifacts. onProject is called when each root finishes.
+// Cancellable via context (honest partial result).
 func Discover(ctx context.Context, olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
 	roots, err := Roots()
 	if err != nil {
@@ -115,7 +115,7 @@ func Discover(ctx context.Context, olderThan time.Duration, onProject func(root 
 	return DiscoverRoots(ctx, roots, olderThan, onProject)
 }
 
-// DiscoverRoots é Discover com raízes injetadas (embutidores da lib).
+// DiscoverRoots is Discover with injected roots (library embedders).
 func DiscoverRoots(ctx context.Context, roots []string, olderThan time.Duration, onProject func(root string, found int)) ([]Artifact, error) {
 	if err := validateRoots(roots); err != nil {
 		return nil, err
@@ -148,8 +148,8 @@ func DiscoverRoots(ctx context.Context, roots []string, olderThan time.Duration,
 
 const maxDepth = 6
 
-// walkArtifacts desce até maxDepth procurando diretórios com nome de
-// artifact; ao achar um, NÃO desce dentro dele (é o alvo inteiro).
+// walkArtifacts descends up to maxDepth looking for directories named like
+// an artifact; on finding one, it does NOT descend into it (it is the whole target).
 func walkArtifacts(ctx context.Context, dir string, depth int, fn func(string)) {
 	if depth <= 0 || ctx.Err() != nil {
 		return
@@ -167,7 +167,7 @@ func walkArtifacts(ctx context.Context, dir string, depth int, fn func(string)) 
 		}
 		if isArtifact(e.Name()) {
 			fn(filepath.Join(dir, e.Name()))
-			continue // não desce dentro do artifact
+			continue // does not descend into the artifact
 		}
 		walkArtifacts(ctx, filepath.Join(dir, e.Name()), depth-1, fn)
 	}
@@ -188,8 +188,8 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 		Name:    filepath.Base(dir),
 		Path:    dir,
 	}
-	// Proteções primeiro (mesmo sem medir tamanho). .git pode ser
-	// diretório OU arquivo (worktree/submodule) — ambos contam como repo.
+	// Protections first (even without measuring size). .git can be a
+	// directory OR a file (worktree/submodule) — both count as a repo.
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		a.Reason = "contains .git (nested repo or worktree)"
 		return a
@@ -225,8 +225,8 @@ func inspectArtifact(dir string, cutoff time.Time) Artifact {
 	return a
 }
 
-// hasKeyMaterial procura chaves de deploy na raiz do artifact E no
-// subnível imediato (padrão raso, barato — o que a documentação promete).
+// hasKeyMaterial looks for deploy keys at the artifact root AND in the
+// immediate sublevel (shallow, cheap pattern — what the documentation promises).
 func hasKeyMaterial(dir string) string {
 	if reason := keyFilesIn(dir); reason != "" {
 		return reason
@@ -255,7 +255,7 @@ func keyFilesIn(dir string) string {
 		if e.IsDir() {
 			continue
 		}
-		n := strings.ToLower(e.Name()) // ID_RSA, server.PEM também contam
+		n := strings.ToLower(e.Name()) // ID_RSA, server.PEM count too
 		for _, k := range KeyPatterns {
 			// id_ed25519, id_ed25519.pub, id_ed25519_sk, id_rsa-cert.pub…
 			if n == k || strings.HasPrefix(n, k+".") || strings.HasPrefix(n, k+"_") || strings.HasPrefix(n, k+"-") {
@@ -271,13 +271,13 @@ func keyFilesIn(dir string) string {
 	return ""
 }
 
-// gitTimeout limita cada consulta ao git (repo enorme/travado = protegido).
+// gitTimeout bounds each git query (huge/stuck repo = protected).
 const gitTimeout = 10 * time.Second
 
-// gitTracked protege artifact com arquivo VERSIONADO no repo que o contém
-// (dist/ commitado, vendor/ commitado): é conteúdo do repo, não lixo
-// rebuildável (ADR-017). Sem repo acima → "". Git indisponível, com erro
-// ou lento → protegido (não dá para provar que é seguro).
+// gitTracked protects an artifact with a TRACKED file in the repo that contains it
+// (committed dist/, committed vendor/): it is repo content, not rebuildable
+// junk (ADR-017). No repo above → "". Git unavailable, erroring
+// or slow → protected (it cannot be proven safe).
 func gitTracked(dir string) string {
 	parent := filepath.Dir(dir)
 	if !insideGitRepo(parent) {
@@ -285,13 +285,13 @@ func gitTracked(dir string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	// -t marca cada arquivo: "H " versionado, "? " novo e NÃO ignorado
-	// (trabalho não commitado). Ignorado pelo projeto = saída de build.
+	// -t tags each file: "H " tracked, "? " new and NOT ignored
+	// (uncommitted work). Ignored by the project = build output.
 	args := append(append([]string{}, gitHardening...), "-C", parent,
 		"ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard", "--", filepath.Base(dir))
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = gitEnv(os.Environ())
-	cmd.WaitDelay = time.Second // não espera neto segurando o pipe além do timeout
+	cmd.WaitDelay = time.Second // don't wait for a grandchild holding the pipe past the timeout
 	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Sprintf("git tracking unverifiable (%v)", err)
@@ -311,10 +311,10 @@ func gitTracked(dir string) string {
 	return ""
 }
 
-// projectMarkers: nomes GENÉRICOS só são artifact com o arquivo de projeto
-// da ferramenta ao lado — senão `internal/build` (código Go), `dist` de um
-// livro, `vendor` autoral seriam apagados para sempre (ADR-026).
-// node_modules/.next/.turbo são específicos da ferramenta e não precisam.
+// projectMarkers: GENERIC names are only artifacts with the tool's project
+// file next to them — otherwise `internal/build` (Go code), a book's `dist`,
+// or an authored `vendor` would be deleted forever (ADR-026).
+// node_modules/.next/.turbo are tool-specific and don't need one.
 var projectMarkers = map[string][]string{
 	"build":  {"package.json", "build.gradle", "build.gradle.kts", "settings.gradle", "CMakeLists.txt", "pyproject.toml", "setup.py", "Makefile", "pubspec.yaml"},
 	"dist":   {"package.json", "pyproject.toml", "setup.py", "Cargo.toml"},
@@ -337,9 +337,9 @@ func missingProjectMarker(dir string) string {
 	return "no project file next to it (" + strings.Join(markers, ", ") + ")"
 }
 
-// gitHardening: o repo analisado NÃO é confiável (zip/tarball com .git/
-// numa raiz de purge). Config de linha de comando vence a do repo:
-// nenhum comando configurado pelo repo roda, nada é escrito (ADR-019).
+// gitHardening: the analyzed repo is NOT trusted (zip/tarball with .git/
+// in a purge root). Command-line config overrides the repo's:
+// no repo-configured command runs, nothing is written (ADR-019).
 var gitHardening = []string{
 	"--no-optional-locks",
 	"-c", "core.fsmonitor=false",
@@ -347,9 +347,9 @@ var gitHardening = []string{
 	"-c", "core.untrackedCache=false",
 }
 
-// gitEnv remove todo GIT_* herdado (GIT_DIR/GIT_WORK_TREE de um hook ou
-// IDE apontariam o ls-files para outro repo) e ignora config de sistema e
-// global — só o repo e as flags acima decidem.
+// gitEnv removes every inherited GIT_* (GIT_DIR/GIT_WORK_TREE from a hook or
+// IDE would point ls-files at another repo) and ignores system and
+// global config — only the repo and the flags above decide.
 func gitEnv(environ []string) []string {
 	out := make([]string, 0, len(environ)+4)
 	for _, kv := range environ {
@@ -365,8 +365,8 @@ func gitEnv(environ []string) []string {
 	)
 }
 
-// insideGitRepo procura .git (diretório ou arquivo de worktree/submodule)
-// de dir para cima.
+// insideGitRepo looks for .git (a directory or a worktree/submodule file)
+// from dir upward.
 func insideGitRepo(dir string) bool {
 	for {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
@@ -380,12 +380,12 @@ func insideGitRepo(dir string) bool {
 	}
 }
 
-// Execute deleta permanentemente os artifacts elegíveis, via core.PurgeRemove
-// (funil + oplog), contra as raízes ativas (Roots). Protegidos e ativos são
-// pulados com motivo (nunca deletados). No limite da deleção as proteções
-// e a idade são RE-checadas: o que mudou entre preview e execução é
-// decidido pelo estado atual. Quem descobriu com DiscoverRoots usa
-// ExecuteRoots com as mesmas raízes.
+// Execute permanently deletes the eligible artifacts, via core.PurgeRemove
+// (funnel + oplog), against the active roots (Roots). Protected and active ones are
+// skipped with a reason (never deleted). At the deletion boundary the protections
+// and the age are RE-checked: whatever changed between preview and execution is
+// decided by the current state. Whoever discovered with DiscoverRoots uses
+// ExecuteRoots with the same roots.
 func Execute(arts []Artifact, olderThan time.Duration, log *core.OpLog) int64 {
 	roots, err := Roots()
 	if err != nil {
@@ -397,9 +397,9 @@ func Execute(arts []Artifact, olderThan time.Duration, log *core.OpLog) int64 {
 	return ExecuteRoots(arts, roots, olderThan, log)
 }
 
-// ExecuteRoots é Execute com raízes injetadas. Artifact é público (lib):
-// fora das raízes, nome que não é artifact, symlink etc. são recusados e
-// registrados no oplog — nunca engolidos.
+// ExecuteRoots is Execute with injected roots. Artifact is public (library):
+// outside the roots, a name that is not an artifact, a symlink etc. are refused and
+// recorded in the oplog — never swallowed.
 func ExecuteRoots(arts []Artifact, roots []string, olderThan time.Duration, log *core.OpLog) int64 {
 	if err := validateRoots(roots); err != nil {
 		for _, a := range arts {
@@ -413,16 +413,16 @@ func ExecuteRoots(arts []Artifact, roots []string, olderThan time.Duration, log 
 			continue
 		}
 		if !underRoots(a.Path, roots) {
-			logSkip(log, a, "fora das raízes de purge")
+			logSkip(log, a, "outside the purge roots")
 			continue
 		}
 		re := inspectArtifact(a.Path, time.Now().Add(-olderThan))
 		if !re.Eligible {
-			logSkip(log, a, "não elegível agora: "+re.Reason)
-			continue // protegeu ou ativou desde o preview: fica
+			logSkip(log, a, "not eligible now: "+re.Reason)
+			continue // became protected or active since the preview: stays
 		}
 		if err := core.PurgeRemove(a.Path, a.Size, log); err != nil {
-			if !errors.Is(err, core.ErrPartialRemoval) { // parcial já foi registrado
+			if !errors.Is(err, core.ErrPartialRemoval) { // partial removal was already recorded
 				logSkip(log, a, err.Error())
 			}
 			continue
@@ -432,7 +432,7 @@ func ExecuteRoots(arts []Artifact, roots []string, olderThan time.Duration, log 
 	return total
 }
 
-// underRoots: caminho canônico estritamente sob alguma raiz.
+// underRoots: a canonical path strictly under some root.
 func underRoots(path string, roots []string) bool {
 	if path != filepath.Clean(path) {
 		return false

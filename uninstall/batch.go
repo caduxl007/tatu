@@ -11,30 +11,30 @@ import (
 	"github.com/caduxl007/tatu/core"
 )
 
-// SystemAppsRoots complementam AppsRoots para montar o conjunto de bundle
-// IDs INSTALADOS na detecção de órfãos: um leftover de app do sistema não
-// pode ser tratado como órfão só porque não está em /Applications.
+// SystemAppsRoots complement AppsRoots when building the set of INSTALLED
+// bundle IDs for orphan detection: a leftover of a system app must not be
+// treated as an orphan just because it is not in /Applications.
 var SystemAppsRoots = []string{"/System/Applications", "/Applications"}
 
-// PlanMulti monta planos para vários apps (batch do picker interativo).
-// O sibling guard vive aqui: se outra CÓPIA do mesmo bundle ID continua
-// instalada, os dados pessoais são marcados como compartilhados e ficam.
+// PlanMulti builds plans for several apps (batch from the interactive picker).
+// The sibling guard lives here: if another COPY of the same bundle ID is
+// still installed, personal data is marked as shared and stays.
 type PlanMulti struct {
 	Plans []*Plan `json:"plans"`
-	// SharedData: bundle IDs com mais de uma cópia instalada; dados ficam.
+	// SharedData: bundle IDs with more than one installed copy; data stays.
 	SharedData map[string]bool `json:"shared_data_bundle_ids,omitempty"`
 	TotalBytes int64           `json:"total_bytes"`
 }
 
-// PlanMultiOf monta o batch para os bundle IDs dados. IDs desconhecidos
-// geram um Plan com Refusal (o batch não morre por um item ruim).
+// PlanMultiOf builds the batch for the given bundle IDs. Unknown IDs
+// produce a Plan with a Refusal (the batch doesn't die over one bad item).
 func PlanMultiOf(bundleIDs []string, withData bool) *PlanMulti {
 	return PlanMultiOfApps(ListApps(), bundleIDs, withData)
 }
 
-// PlanMultiOfApps é PlanMultiOf reusando uma listagem já feita (o picker
-// já escaneou; re-escanear era a causa de segundos de tela congelada
-// entre o enter e o prompt de confirmação).
+// PlanMultiOfApps is PlanMultiOf reusing an already-made listing (the picker
+// already scanned; rescanning caused seconds of frozen screen between
+// enter and the confirmation prompt).
 func PlanMultiOfApps(apps []App, bundleIDs []string, withData bool) *PlanMulti {
 	installed := map[string]int{}
 	byID := map[string][]App{}
@@ -46,14 +46,14 @@ func PlanMultiOfApps(apps []App, bundleIDs []string, withData bool) *PlanMulti {
 	for _, id := range bundleIDs {
 		copies, ok := byID[id]
 		if !ok {
-			// ID ausente vira plano recusado (dado visível), não skip mudo
+			// A missing ID becomes a refused plan (visible data), not a silent skip
 			pm.Plans = append(pm.Plans, &Plan{
 				App:     App{BundleID: id, Name: id},
 				Refusal: ErrAppNotFound.Error(),
 			})
 			continue
 		}
-		// cópias duplicadas: prefere a que NÃO está rodando
+		// duplicate copies: prefer the one that is NOT running
 		a := copies[0]
 		for _, c := range copies {
 			if !c.Running {
@@ -63,8 +63,8 @@ func PlanMultiOfApps(apps []App, bundleIDs []string, withData bool) *PlanMulti {
 		}
 		p := planForApp(a, withData)
 		if withData && installed[id] > 1 {
-			// Outra cópia continua usando prefs/Application Support/etc:
-			// dado compartilhado fica (sibling guard).
+			// Another copy still uses prefs/Application Support/etc:
+			// shared data stays (sibling guard).
 			pm.SharedData[id] = true
 			p.WithData = false
 		}
@@ -81,18 +81,18 @@ func PlanMultiOfApps(apps []App, bundleIDs []string, withData bool) *PlanMulti {
 	return pm
 }
 
-// Orphan é um leftover cujo app não está mais instalado.
+// Orphan is a leftover whose app is no longer installed.
 type Orphan struct {
 	Path string `json:"path"`
 	Kind string `json:"kind"` // cache/preference/data/container/log
 	Size int64  `json:"size"`
 }
 
-// orphanRoots: onde procurar bundle-IDs órfãos. Matching continua EXATO
-// (sem caixa): o nome do arquivo/diretório deve ser IGUAL ao bundle ID (ou
-// <id>.savedState). Preferences ficam FORA (ADR-023): são KB de ganho e
-// cheias de domínios que não são apps (com.microsoft.office,
-// org.cups.PrintingPrefs) — o maior risco de falso positivo.
+// orphanRoots: where to look for orphaned bundle IDs. Matching remains
+// EXACT (case-sensitive): the file/directory name must EQUAL the bundle ID
+// (or <id>.savedState). Preferences are OUT (ADR-023): they yield only KBs
+// and are full of domains that are not apps (com.microsoft.office,
+// org.cups.PrintingPrefs) — the biggest false-positive risk.
 var orphanRoots = []struct {
 	dir, ext string
 	kind     string
@@ -105,10 +105,10 @@ var orphanRoots = []struct {
 	{"Library/Logs", "", "log"},
 }
 
-// looksLikeBundleID: formato reverso com ≥3 labels (com.vendor.app), sem
-// espaços. Não é matching de app — é o filtro de CANDIDATURA (evita varrer
-// tudo). ≥3 labels corta nomes de arquivo como "default.store" e dirs
-// nomeados por app ("Battle.net").
+// looksLikeBundleID: reverse-DNS format with ≥3 labels (com.vendor.app), no
+// spaces. It is not app matching — it is the CANDIDACY filter (avoids
+// sweeping everything). ≥3 labels excludes file names like "default.store"
+// and app-named dirs ("Battle.net").
 func looksLikeBundleID(name string) bool {
 	if !strings.Contains(name, ".") || strings.ContainsAny(name, " /") {
 		return false
@@ -125,10 +125,10 @@ func looksLikeBundleID(name string) bool {
 	return true
 }
 
-// helperHints: sufixos/palavras de bundles AUXILIARES (updater, launcher,
-// xpc…). Se o nome contém um deles, não é o bundle principal de um app —
-// pode pertencer a app instalado (caso clássico: <app>.ShipIt do Squirrel).
-// Pular é o lado seguro.
+// helperHints: suffixes/words of AUXILIARY bundles (updater, launcher,
+// xpc…). If the name contains one of them, it is not an app's main bundle —
+// it may belong to an installed app (classic case: Squirrel's <app>.ShipIt).
+// Skipping is the safe side.
 var helperHints = []string{
 	"shipit", "updater", "update", "launcher", "helper", "widget",
 	"plugin", "xpc", "service", "agent", "daemon", "cli", "extension",
@@ -144,11 +144,11 @@ func looksLikeHelperBundle(name string) bool {
 	return false
 }
 
-// installedPrefixGuard: se o nome do candidato TEM um bundle instalado
-// como prefixo em fronteira de label (instalado com.microsoft.VSCode,
-// candidato com.microsoft.VSCode.ShipIt), ele provavelmente pertence a um
-// app presente → fica. Prefixo usado para RECUSAR, nunca para deletar —
-// direção segura da regra anti vendor-prefix.
+// installedPrefixGuard: if the candidate's name HAS an installed bundle as a
+// prefix on a label boundary (installed com.microsoft.VSCode, candidate
+// com.microsoft.VSCode.ShipIt), it probably belongs to a present app → it
+// stays. Prefix is used to REFUSE, never to delete — the safe direction of
+// the anti vendor-prefix rule.
 func installedPrefixGuard(name string, installed map[string]bool) bool {
 	labels := strings.Split(name, ".")
 	for i := len(labels) - 1; i > 0; i-- {
@@ -159,13 +159,13 @@ func installedPrefixGuard(name string, installed map[string]bool) bool {
 	return false
 }
 
-// FindOrphans retorna leftovers de apps desinstalados, com todos os
-// guardas: (a) bundle ID não pode estar instalado (AppsRoots + system);
-// (b) prefixo com.apple.* nunca (regra do SAFETY — muito system daemon
-// tem bundle ID sem app visível); (c) matching exato de nome;
-// (d) ≥3 labels + não-helper + sem installed-prefix (guardas de
-// falso positivo, sempre fechando na direção de não deletar).
-// O caller decide preview/confirm; a remoção é SEMPRE via Lixeira.
+// FindOrphans returns leftovers of uninstalled apps, with all the
+// guards: (a) the bundle ID must not be installed (AppsRoots + system);
+// (b) the com.apple.* prefix never (a SAFETY rule — many system daemons
+// have a bundle ID without a visible app); (c) exact name matching;
+// (d) ≥3 labels + non-helper + no installed-prefix (false-positive
+// guards, always closing in the direction of not deleting).
+// The caller decides preview/confirm; removal is ALWAYS via the Trash.
 func FindOrphans() []Orphan {
 	installed := installedBundleIDs(context.Background(), orphanInventoryRoots())
 	home, _ := os.UserHomeDir()
@@ -189,13 +189,13 @@ func FindOrphans() []Orphan {
 	return out
 }
 
-// orphanInventoryRoots: AppsRoots + raízes de sistema (um leftover de app
-// do sistema não é órfão só porque não está em /Applications).
+// orphanInventoryRoots: AppsRoots + system roots (a leftover of a system
+// app is not an orphan just because it is not in /Applications).
 func orphanInventoryRoots() []string {
 	return append(append([]string{}, AppsRoots...), SystemAppsRoots...)
 }
 
-// orphanBase tira a extensão esperada da raiz (.plist, .savedState).
+// orphanBase strips the extension expected for the root (.plist, .savedState).
 func orphanBase(name, ext string) (string, bool) {
 	if ext == "" {
 		return name, true
@@ -206,10 +206,10 @@ func orphanBase(name, ext string) (string, bool) {
 	return strings.TrimSuffix(name, ext), true
 }
 
-// installedVendorGuard: algum app do MESMO fabricante (dois primeiros
-// labels: com.raycast) está instalado → o candidato é provável dado
-// compartilhado dele (com.raycast.shared) e fica. Prefixo de fabricante
-// usado só para RECUSAR — a direção segura da regra do ADR-010.
+// installedVendorGuard: some app from the SAME vendor (first two labels:
+// com.raycast) is installed → the candidate is likely that vendor's shared
+// data (com.raycast.shared) and stays. Vendor prefix is used only to
+// REFUSE — the safe direction of the ADR-010 rule.
 func installedVendorGuard(name string, installed map[string]bool) bool {
 	labels := strings.Split(strings.ToLower(name), ".")
 	if len(labels) < 3 {
@@ -224,8 +224,8 @@ func installedVendorGuard(name string, installed map[string]bool) bool {
 	return false
 }
 
-// isOrphanCandidate é o predicado COMPARTILHADO por FindOrphans e
-// ExecuteOrphans: preview e ação decidem pela mesma regra.
+// isOrphanCandidate is the predicate SHARED by FindOrphans and
+// ExecuteOrphans: preview and action decide by the same rule.
 func isOrphanCandidate(base string, installed map[string]bool) bool {
 	if !looksLikeBundleID(base) || strings.HasPrefix(base, "com.apple.") {
 		return false
@@ -237,12 +237,12 @@ func isOrphanCandidate(base string, installed map[string]bool) bool {
 		!installedVendorGuard(base, installed)
 }
 
-// orphanCheck revalida um Orphan no limite da ação (Orphan é público):
-// filho DIRETO de uma raiz de órfãos, em caminho limpo, e ainda órfão
-// segundo o inventário de AGORA (app reinstalado desde o preview fica).
+// orphanCheck revalidates an Orphan at the action boundary (Orphan is public):
+// a DIRECT child of an orphan root, at a clean path, and still an orphan
+// according to the inventory as of NOW (an app reinstalled since the preview stays).
 func orphanCheck(o Orphan, home string, installed map[string]bool) error {
 	if o.Path != filepath.Clean(o.Path) {
-		return fmt.Errorf("órfão %q: caminho não canônico", o.Path)
+		return fmt.Errorf("orphan %q: non-canonical path", o.Path)
 	}
 	dir, name := filepath.Split(o.Path)
 	dir = filepath.Clean(dir)
@@ -255,7 +255,7 @@ func orphanCheck(o Orphan, home string, installed map[string]bool) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("órfão %q recusado: não é (mais) leftover órfão por evidência exata", o.Path)
+	return fmt.Errorf("orphan %q refused: not (or no longer) an orphaned leftover by exact evidence", o.Path)
 }
 
 func dirSize(p string) int64 {
@@ -271,15 +271,15 @@ func dirSize(p string) int64 {
 	return sz
 }
 
-// ExecuteOrphans move leftovers órfãos para a Lixeira (nunca permanente)
-// e registra cada ação no oplog. Falha em um item não para os demais.
+// ExecuteOrphans moves orphaned leftovers to the Trash (never permanent)
+// and records each action in the oplog. A failure on one item does not stop the others.
 func ExecuteOrphans(orphans []Orphan, dryRun bool, log *core.OpLog) (int64, []error) {
 	var total int64
 	var errs []error
 	if len(orphans) == 0 {
 		return 0, nil
 	}
-	// Inventário de AGORA, uma vez por lote; dry-run revalida igual à ação.
+	// Inventory as of NOW, once per batch; dry-run revalidates the same as the action.
 	installed := installedBundleIDs(context.Background(), orphanInventoryRoots())
 	home, _ := os.UserHomeDir()
 	for _, o := range orphans {

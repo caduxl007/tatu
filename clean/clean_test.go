@@ -9,7 +9,7 @@ import (
 	"github.com/caduxl007/tatu/core"
 )
 
-// newHome cria um $HOME temporário hermético e devolve seu caminho.
+// newHome creates a hermetic temporary $HOME and returns its path.
 func newHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -17,7 +17,7 @@ func newHome(t *testing.T) string {
 	return home
 }
 
-// seedCache cria um cache fake com arquivo de tamanho conhecido.
+// seedCache creates a fake cache with a file of known size.
 func seedCache(t *testing.T, home, rel string, size int64) string {
 	t.Helper()
 	dir := filepath.Join(home, rel)
@@ -44,7 +44,7 @@ func mustNotExist(t *testing.T, path string) {
 	}
 }
 
-// Dry-run NUNCA deleta nada e registra o preview no oplog.
+// Dry-run NEVER deletes anything and records the preview in the oplog.
 func TestExecuteDryRunDeletesNothing(t *testing.T) {
 	home := newHome(t)
 	cache := seedCache(t, home, "Library/Caches/FakeApp", 4096)
@@ -76,7 +76,7 @@ func TestExecuteDryRunDeletesNothing(t *testing.T) {
 		t.Fatalf("dry-run total = %d, want 4096", total)
 	}
 
-	mustExist(t, payload) // nada foi deletado
+	mustExist(t, payload) // nothing was deleted
 
 	recs, _ := log.Read()
 	if len(recs) == 0 || recs[0].Mode != core.ModeDryRun {
@@ -84,8 +84,8 @@ func TestExecuteDryRunDeletesNothing(t *testing.T) {
 	}
 }
 
-// Limpeza real remove o CONTEÚDO do cache mas preserva o diretório,
-// e registra removal permanente no oplog.
+// A real cleanup removes the cache CONTENT but preserves the directory,
+// and records a permanent removal in the oplog.
 func TestExecuteRemovesContentKeepsDir(t *testing.T) {
 	home := newHome(t)
 	cache := seedCache(t, home, "Library/Caches/FakeApp", 2048)
@@ -101,8 +101,8 @@ func TestExecuteRemovesContentKeepsDir(t *testing.T) {
 	if total != 2048 || freed["fake"] != 2048 {
 		t.Fatalf("total=%d freed=%v, want 2048", total, freed)
 	}
-	mustExist(t, cache)                                  // diretório preservado
-	mustNotExist(t, filepath.Join(cache, "payload.bin")) // conteúdo removido
+	mustExist(t, cache)                                  // directory preserved
+	mustNotExist(t, filepath.Join(cache, "payload.bin")) // content removed
 
 	recs, _ := log.Read()
 	if len(recs) == 0 || recs[0].Mode != core.ModePermanent || recs[0].Action != "removed" {
@@ -110,7 +110,7 @@ func TestExecuteRemovesContentKeepsDir(t *testing.T) {
 	}
 }
 
-// Target com Trash=true vai para a Lixeira, não some.
+// A Trash=true target goes to the Trash, it does not vanish.
 func TestExecuteTrashTarget(t *testing.T) {
 	home := newHome(t)
 	seedCache(t, home, "Library/Caches/Trashed", 1024)
@@ -127,8 +127,8 @@ func TestExecuteTrashTarget(t *testing.T) {
 	if total != 1024 {
 		t.Fatalf("total = %d, want 1024", total)
 	}
-	// conteúdo vai para a Lixeira (recuperável); o diretório do cache fica,
-	// igual ao modo permanente
+	// content goes to the Trash (recoverable); the cache directory stays,
+	// same as permanent mode
 	mustExist(t, filepath.Join(home, "Library/Caches/Trashed"))
 	mustNotExist(t, filepath.Join(home, "Library/Caches/Trashed/payload.bin"))
 	mustExist(t, filepath.Join(trashPath, "payload.bin"))
@@ -139,7 +139,7 @@ func TestExecuteTrashTarget(t *testing.T) {
 	}
 }
 
-// Alvo fora da allowlist é recusado no plano e NADA executa para ele.
+// A target outside the allowlist is refused in the plan and NOTHING runs for it.
 func TestExecuteRefusesOutsideAllowlist(t *testing.T) {
 	home := newHome(t)
 	doc := seedCache(t, home, "Documents/Important", 8192)
@@ -160,7 +160,7 @@ func TestExecuteRefusesOutsideAllowlist(t *testing.T) {
 	if total != 0 || freed["docs"] != 0 {
 		t.Fatalf("refused target executed: total=%d freed=%v", total, freed)
 	}
-	mustExist(t, payload) // documento intacto
+	mustExist(t, payload) // document intact
 
 	recs, _ := log.Read()
 	if len(recs) == 0 || recs[0].Mode != core.ModeSkipped || recs[0].Action != "kept" {
@@ -168,7 +168,7 @@ func TestExecuteRefusesOutsideAllowlist(t *testing.T) {
 	}
 }
 
-// Target inexistente não é erro: mede zero e é no-op.
+// A nonexistent target is not an error: measures zero and is a no-op.
 func TestPlanMissingTargetIsZero(t *testing.T) {
 	newHome(t)
 	plan, err := Plan([]Target{{ID: "ghost", Kind: KindUserCache, Label: "Ghost", Path: "~/Library/Caches/Ghost"}})
@@ -183,9 +183,9 @@ func TestPlanMissingTargetIsZero(t *testing.T) {
 	}
 }
 
-// Symlink dentro de cache apontando para fora: validação decide pelo
-// destino resolvido. Aqui o alvo é o próprio cache legítimo (permitido);
-// o escape é coberto em core/pathguard_test.go.
+// Symlink inside a cache pointing outside: validation decides by the
+// resolved destination. Here the target is the legitimate cache itself
+// (allowed); the escape is covered in core/pathguard_test.go.
 func TestPlanSortsBySize(t *testing.T) {
 	home := newHome(t)
 	seedCache(t, home, "Library/Caches/Big", 10000)
@@ -203,14 +203,15 @@ func TestPlanSortsBySize(t *testing.T) {
 	}
 }
 
-// Um filho recusado no meio do alvo (symlink para fora) abortava o resto
-// e o oplog registrava 0 bytes — mesmo depois de ter apagado parte.
+// A refused child in the middle of the target (symlink outside) used to
+// abort the rest and the oplog recorded 0 bytes — even after having
+// deleted part of it.
 func TestRefusedChildDoesNotHideWhatWasDeleted(t *testing.T) {
 	home := newHome(t)
 	root := filepath.Join(home, "Library", "Caches", "App")
-	seedCache(t, home, "Library/Caches/App/a_dados", 100)
-	seedCache(t, home, "Library/Caches/App/zz_mais", 50)
-	docs := seedCache(t, home, "Documents/importante", 10)
+	seedCache(t, home, "Library/Caches/App/a_data", 100)
+	seedCache(t, home, "Library/Caches/App/zz_more", 50)
+	docs := seedCache(t, home, "Documents/important", 10)
 	os.Symlink(docs, filepath.Join(root, "m_link"))
 	log, _ := core.NewOpLog()
 	targets := []Target{{ID: "app", Kind: KindUserCache, Label: "App", Path: "~/Library/Caches/App"}}
@@ -218,9 +219,9 @@ func TestRefusedChildDoesNotHideWhatWasDeleted(t *testing.T) {
 	total, _ := Execute(plan, false, log)
 
 	mustExist(t, filepath.Join(docs, "payload.bin"))
-	mustNotExist(t, filepath.Join(root, "zz_mais")) // não parou no meio
+	mustNotExist(t, filepath.Join(root, "zz_more")) // did not stop midway
 	if total != 150 {
-		t.Fatalf("total = %d, want 150 (o que foi de fato apagado)", total)
+		t.Fatalf("total = %d, want 150 (what was actually deleted)", total)
 	}
 	recs, _ := log.Read()
 	var refusedChild, targetBytes bool
@@ -233,19 +234,19 @@ func TestRefusedChildDoesNotHideWhatWasDeleted(t *testing.T) {
 		}
 	}
 	if !refusedChild || !targetBytes {
-		t.Fatalf("oplog deveria ter o filho recusado e os bytes reais: %+v", recs)
+		t.Fatalf("oplog should have the refused child and the real bytes: %+v", recs)
 	}
 }
 
-// INCIDENTE: o alvo padrão user-logs (~/Library/Logs) apagava
-// ~/Library/Logs/tatu — o operations.log, o histórico de auditoria. Toda
-// limpeza real zerava o histórico (ADR-027).
+// INCIDENT: the default user-logs target (~/Library/Logs) used to delete
+// ~/Library/Logs/tatu — the operations.log, the audit history. Every real
+// cleanup wiped the history (ADR-027).
 func TestCleanNeverDeletesItsOwnOperationsLog(t *testing.T) {
 	home := newHome(t)
 	oplog := filepath.Join(home, "Library", "Logs", "tatu", "operations.log")
 	os.MkdirAll(filepath.Dir(oplog), 0o700)
 	os.WriteFile(oplog, []byte(`{"mode":"permanent"}`+"\n"), 0o600)
-	other := seedCache(t, home, "Library/Logs/OutroApp", 100)
+	other := seedCache(t, home, "Library/Logs/OtherApp", 100)
 
 	plan, err := Plan(DefaultTargets())
 	if err != nil {
@@ -257,6 +258,6 @@ func TestCleanNeverDeletesItsOwnOperationsLog(t *testing.T) {
 	mustExist(t, oplog)
 	mustNotExist(t, filepath.Join(other, "payload.bin"))
 	if log.Err() != nil {
-		t.Fatalf("o oplog quebrou durante a limpeza: %v", log.Err())
+		t.Fatalf("the oplog broke during cleanup: %v", log.Err())
 	}
 }

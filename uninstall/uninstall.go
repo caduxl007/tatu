@@ -1,7 +1,7 @@
-// Package uninstall remove apps com seus leftovers, com evidência exata
-// de bundle. Regras (ADR-010): matching exato por bundle ID ou nome
-// exato do app — nunca vendor-prefix ou wildcard; tudo para a Lixeira;
-// app em execução é recusado; Group Containers são pulados (compartilhados).
+// Package uninstall removes apps along with their leftovers, backed by exact
+// bundle evidence. Rules (ADR-010): exact matching by bundle ID or exact
+// app name — never vendor prefixes or wildcards; everything goes to the
+// Trash; a running app is refused; Group Containers are skipped (shared).
 package uninstall
 
 import (
@@ -21,15 +21,15 @@ import (
 	"github.com/caduxl007/tatu/scan"
 )
 
-// AppsRoots são os únicos lugares onde bundles .app podem ser desinstalados.
-// Variável (não const) para os testes rodarem herméticos — produção usa o default.
-// Embutidores da lib podem injetar raízes via ListAppsInRoots.
+// AppsRoots are the only places where .app bundles may be uninstalled.
+// A variable (not a const) so tests run hermetically — production uses the default.
+// Library embedders can inject roots via ListAppsInRoots.
 var AppsRoots = []string{"/Applications", "~/Applications"}
 
-// ErrAppNotFound é a sentinela de bundle ID ausente nas raízes de apps.
+// ErrAppNotFound is the sentinel for a bundle ID missing from the app roots.
 var ErrAppNotFound = errors.New("app not found")
 
-// App é um bundle .app instalado.
+// App is an installed .app bundle.
 type App struct {
 	Name       string `json:"name"`
 	BundleID   string `json:"bundle_id"`
@@ -39,7 +39,7 @@ type App struct {
 	Running    bool   `json:"running"`
 }
 
-// LeftoverKind classifica o arquivo órfão ligado ao app.
+// LeftoverKind classifies the orphaned file tied to the app.
 type LeftoverKind string
 
 const (
@@ -50,7 +50,7 @@ const (
 	LeftoverContainer LeftoverKind = "container"  // Containers/WebKit/SavedState
 )
 
-// Leftover é um caminho ligado ao app por evidência exata.
+// Leftover is a path tied to the app by exact evidence.
 type Leftover struct {
 	Path     string       `json:"path"`
 	Kind     LeftoverKind `json:"kind"`
@@ -58,29 +58,29 @@ type Leftover struct {
 	Evidence string       `json:"evidence"` // "bundle-id" | "app-name"
 }
 
-// readInfoPlist converte para XML (via plutil; nunca parsear saída de
-// `plutil -p`, que é instável) e extrai bundle ID e executable.
-// Decoder sequencial: chave atual captura o PRÓXIMO <string>, sem
-// depender de alinhamento de índices entre listas paralelas.
+// readInfoPlist converts to XML (via plutil; never parse `plutil -p`
+// output, which is unstable) and extracts the bundle ID and executable.
+// Sequential decoder: the current key captures the NEXT <string>, without
+// depending on index alignment between parallel lists.
 func readInfoPlist(appPath string) (bundleID, executable string, err error) {
 	return readInfoPlistFile(filepath.Join(appPath, "Contents", "Info.plist"))
 }
 
-// readInfoPlistFile lê um Info.plist em qualquer caminho (apps de iOS no
-// Mac guardam o deles em Wrapper/<nome>.app/Info.plist).
+// readInfoPlistFile reads an Info.plist at any path (iOS apps on the
+// Mac keep theirs in Wrapper/<name>.app/Info.plist).
 func readInfoPlistFile(plistPath string) (bundleID, executable string, err error) {
 	if _, statErr := os.Stat(plistPath); statErr != nil {
-		return "", "", fmt.Errorf("sem Info.plist: %w", statErr)
+		return "", "", fmt.Errorf("no Info.plist: %w", statErr)
 	}
 	out, err := exec.Command("plutil", "-convert", "xml1", "-o", "-", plistPath).Output()
 	if err != nil {
 		return "", "", fmt.Errorf("plutil: %w", err)
 	}
 	dec := xml.NewDecoder(strings.NewReader(string(out)))
-	// Só o dict RAIZ conta: plutil ordena chaves, e um CFBundleIdentifier
-	// de dict aninhado (NSExtension…) vinha depois e vencia o do topo.
-	// depth = profundidade de dict; a chave do topo vale só se o PRÓXIMO
-	// elemento for <string> (array/dict/bool consomem a chave).
+	// Only the ROOT dict counts: plutil sorts keys, and a CFBundleIdentifier
+	// from a nested dict (NSExtension…) came later and overrode the top-level one.
+	// depth = dict nesting depth; the top-level key counts only if the NEXT
+	// element is a <string> (array/dict/bool consume the key).
 	depth := 0
 	currentKey := ""
 	for {
@@ -109,7 +109,7 @@ func readInfoPlistFile(plistPath string) (bundleID, executable string, err error
 				currentKey = ""
 			default:
 				if depth == 1 {
-					currentKey = "" // valor não-string da chave do topo
+					currentKey = "" // non-string value of the top-level key
 				}
 				if t.Name.Local == "dict" {
 					depth++
@@ -122,32 +122,32 @@ func readInfoPlistFile(plistPath string) (bundleID, executable string, err error
 		}
 	}
 	if bundleID == "" {
-		return "", "", fmt.Errorf("sem CFBundleIdentifier no Info.plist")
+		return "", "", fmt.Errorf("no CFBundleIdentifier in Info.plist")
 	}
 	return bundleID, executable, nil
 }
 
-// ListApps retorna os apps instalados nos AppsRoots.
-// Apps sem Info.plist válido são pulados (não são desinstaláveis com
-// segurança). Os bundles são medidos em PARALELO (bounded): 47 apps
-// serializados custavam ~10s; o walk é I/O de metadados, paraleliza bem.
+// ListApps returns the apps installed under AppsRoots.
+// Apps without a valid Info.plist are skipped (they cannot be uninstalled
+// safely). Bundles are measured in PARALLEL (bounded): 47 apps measured
+// serially took ~10s; the walk is metadata I/O and parallelizes well.
 func ListApps() []App {
 	return ListAppsInRoots(context.Background(), AppsRoots)
 }
 
-// ListAppsInRoots é ListApps com contexto e raízes injetados (lib):
-// cancelável, e sem depender do package var.
+// ListAppsInRoots is ListApps with an injected context and roots (library
+// use): cancellable, and independent of the package var.
 func ListAppsInRoots(ctx context.Context, roots []string) []App {
 	return listApps(ctx, roots, true)
 }
 
-// installedBundleIDs é o inventário LEVE (só Info.plist, sem medir
-// bundles nem ler a lista de processos) usado para decidir órfãos — no
-// FindOrphans e de novo no limite da ação do ExecuteOrphans.
+// installedBundleIDs is the LIGHT inventory (Info.plist only, without
+// measuring bundles or reading the process list) used to decide orphans —
+// in FindOrphans and again at the action boundary in ExecuteOrphans.
 func installedBundleIDs(ctx context.Context, roots []string) map[string]bool {
 	installed := map[string]bool{}
 	for _, id := range inventoryBundleIDs(ctx, roots) {
-		installed[strings.ToLower(id)] = true // APFS/LaunchServices: caixa não distingue app
+		installed[strings.ToLower(id)] = true // APFS/LaunchServices: case does not distinguish apps
 	}
 	for _, id := range SpotlightBundleIDs() {
 		installed[strings.ToLower(id)] = true
@@ -155,13 +155,13 @@ func installedBundleIDs(ctx context.Context, roots []string) map[string]bool {
 	return installed
 }
 
-// inventoryDepth: quantos níveis de pasta (não-.app) descer nas raízes —
-// /Applications/Setapp, /Applications/Utilities, pastas do usuário.
+// inventoryDepth: how many folder levels (non-.app) to descend into the
+// roots — /Applications/Setapp, /Applications/Utilities, user folders.
 const inventoryDepth = 3
 
-// inventoryBundleIDs varre as raízes recursivamente (sem entrar em .app)
-// e lê o bundle ID de cada app — inclusive apps de iOS no Mac, que não têm
-// Contents/ e guardam o Info.plist em Wrapper/<nome>.app/.
+// inventoryBundleIDs walks the roots recursively (without entering .app)
+// and reads each app's bundle ID — including iOS apps on the Mac, which
+// have no Contents/ and keep the Info.plist in Wrapper/<name>.app/.
 func inventoryBundleIDs(ctx context.Context, roots []string) []string {
 	var plists []string
 	var walk func(dir string, depth int)
@@ -209,9 +209,9 @@ func inventoryBundleIDs(ctx context.Context, roots []string) []string {
 	return ids
 }
 
-// SpotlightBundleIDs consulta o LaunchServices/Spotlight por apps em
-// QUALQUER lugar (outro volume, ~/Downloads). Soma ao inventário — nunca é
-// a única fonte (Spotlight pode estar desligado). Variável para testes.
+// SpotlightBundleIDs queries LaunchServices/Spotlight for apps ANYWHERE
+// (another volume, ~/Downloads). It adds to the inventory — it is never the
+// only source (Spotlight may be turned off). A variable for tests.
 var SpotlightBundleIDs = spotlightBundleIDs
 
 func spotlightBundleIDs() []string {
@@ -230,7 +230,7 @@ func spotlightBundleIDs() []string {
 	if len(files) == 0 {
 		return nil
 	}
-	// um único mdls para todos: valores separados por NUL
+	// a single mdls for all of them: values separated by NUL
 	args := append([]string{"-name", "kMDItemCFBundleIdentifier", "-raw", "-nullMarker", ""}, files...)
 	out, err := exec.CommandContext(ctx, "mdls", args...).Output()
 	if err != nil {
@@ -245,8 +245,8 @@ func spotlightBundleIDs() []string {
 	return ids
 }
 
-// listApps lista bundles com Info.plist válido; measure=false pula a
-// medição de tamanho e o estado de execução.
+// listApps lists bundles with a valid Info.plist; measure=false skips
+// size measurement and the running state.
 func listApps(ctx context.Context, roots []string, measure bool) []App {
 	var procs processSnapshot
 	if measure {
@@ -294,7 +294,7 @@ func listApps(ctx context.Context, roots []string, measure bool) []App {
 			defer func() { <-sem }()
 			bundleID, executable, err := readInfoPlist(c.path)
 			if err != nil {
-				return // sem evidência de bundle: não é desinstalável
+				return // no bundle evidence: not uninstallable
 			}
 			var size int64
 			if measure {
@@ -313,7 +313,7 @@ func listApps(ctx context.Context, roots []string, measure bool) []App {
 	wg.Wait()
 
 	var apps []App
-	for _, s := range slots { // ordem estável: raízes na ordem declarada
+	for _, s := range slots { // stable order: roots in declared order
 		if s.ok {
 			apps = append(apps, s.app)
 		}
@@ -321,8 +321,8 @@ func listApps(ctx context.Context, roots []string, measure bool) []App {
 	return apps
 }
 
-// ProcessPaths lista o caminho do executável de cada processo (`ps -axo
-// comm=` no macOS dá o caminho completo). Variável para testes herméticos.
+// ProcessPaths lists the executable path of each process (`ps -axo
+// comm=` on macOS gives the full path). A variable for hermetic tests.
 var ProcessPaths = func() ([]string, error) {
 	out, err := exec.Command("ps", "-axo", "comm=").Output()
 	if err != nil {
@@ -337,7 +337,7 @@ var ProcessPaths = func() ([]string, error) {
 	return paths, nil
 }
 
-// processSnapshot: a lista de processos lida UMA vez por operação.
+// processSnapshot: the process list, read ONCE per operation.
 type processSnapshot struct {
 	paths []string
 	err   error
@@ -348,10 +348,10 @@ func takeSnapshot() processSnapshot {
 	return processSnapshot{paths, err}
 }
 
-// running é fail-closed: lista indisponível = "pode estar rodando". Conta
-// qualquer processo executando de DENTRO do bundle (helpers, login items,
-// app sem CFBundleExecutable) e, por compatibilidade, o executável pelo
-// nome exato (igualdade de string, nunca regex — o bundle controla o nome).
+// running is fail-closed: list unavailable = "may be running". It counts
+// any process executing from INSIDE the bundle (helpers, login items, apps
+// without CFBundleExecutable) and, for compatibility, the executable by
+// exact name (string equality, never regex — the bundle controls the name).
 func (ps processSnapshot) running(appPath, executable string) bool {
 	if ps.err != nil {
 		return true
@@ -367,33 +367,32 @@ func (ps processSnapshot) running(appPath, executable string) bool {
 	return false
 }
 
-// underFold: p está sob dir, sem caixa. Caminhos do `ps` e dos bundles já
-// são canônicos — dispensa o os.Stat por ancestral do core.PathWithin
-// (centenas de processos × cada app).
+// underFold: p is under dir, case-insensitively. Paths from `ps` and from
+// bundles are already canonical — this skips core.PathWithin's per-ancestor
+// os.Stat (hundreds of processes × each app).
 func underFold(p, dir string) bool {
 	dir = strings.TrimSuffix(dir, "/") + "/"
 	return len(p) >= len(dir) && strings.EqualFold(p[:len(dir)], dir)
 }
 
-// leftoverCandidates define onde procurar e com qual evidência.
-// Sempre nome/ID EXATO; nada de prefixo de vendor.
+// candidate defines where to look and with what evidence.
+// Always an EXACT name/ID; never a vendor prefix.
 type candidate struct {
 	dir      string
-	suffix   string // sufixo do nome do arquivo/diretório
+	suffix   string // suffix of the file/directory name
 	kind     LeftoverKind
-	byBundle bool // true = casa com bundle ID; senão casa com nome do app
+	byBundle bool // true = matches the bundle ID; otherwise matches the app name
 }
 
-// safeComponent: bundle ID e nome do app vêm de dados do PRÓPRIO app
-// (Info.plist, nome do arquivo .app) e viram nome de arquivo nas raízes
-// de leftovers. Precisam ser exatamente UM componente de caminho — sem
-// "/", sem "." / "..", não vazio — senão "../../Documents" vira
-// ~/Documents (ADR-015).
+// safeComponent: the bundle ID and app name come from the app's OWN data
+// (Info.plist, .app file name) and become file names under the leftover
+// roots. They must be exactly ONE path component — no "/", no "." / "..",
+// non-empty — otherwise "../../Documents" becomes ~/Documents (ADR-015).
 func safeComponent(s string) bool {
 	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\x00")
 }
 
-// candidatesFor devolve os leftovers que existem no disco.
+// candidatesFor returns the leftovers that exist on disk.
 func candidatesFor(app App) []Leftover {
 	var out []Leftover
 	for _, c := range candidatePaths(app) {
@@ -406,9 +405,9 @@ func candidatesFor(app App) []Leftover {
 	return out
 }
 
-// candidatePaths são TODOS os caminhos de leftover que a evidência exata
-// do app permite (existindo ou não). É a mesma fonte para o plano e para a
-// revalidação no Execute. Bundle ID ou nome inseguro → nenhum candidato.
+// candidatePaths returns ALL leftover paths that the app's exact evidence
+// allows (whether they exist or not). It is the same source for the plan and
+// for revalidation in Execute. Unsafe bundle ID or name → no candidates.
 func candidatePaths(app App) []Leftover {
 	home := expand("~")
 	name := app.Name
@@ -442,46 +441,46 @@ func candidatePaths(app App) []Leftover {
 	return out
 }
 
-// Plan é o plano de uninstall revisável.
+// Plan is the reviewable uninstall plan.
 type Plan struct {
 	App         App        `json:"app"`
-	Refusal     string     `json:"refusal,omitempty"` // motivo de recusa (running, system...)
+	Refusal     string     `json:"refusal,omitempty"` // reason for refusal (running, system...)
 	BundleBytes int64      `json:"bundle_bytes"`
 	Leftovers   []Leftover `json:"leftovers"`
-	// WithData: quando true, leftovers também entram na remoção.
+	// WithData: when true, leftovers are also included in the removal.
 	WithData bool `json:"with_data"`
 }
 
-// PlanUninstall monta o plano para um bundle ID.
+// PlanUninstall builds the plan for a bundle ID.
 func PlanUninstall(bundleID string, withData bool) (*Plan, error) {
 	apps := ListApps()
 	for _, a := range apps {
 		if a.BundleID == bundleID {
-			// mesmo caminho do batch: sibling guard vale para TODO --with-data
+			// same path as the batch: the sibling guard applies to EVERY --with-data
 			return PlanMultiOfApps(apps, []string{bundleID}, withData).Plans[0], nil
 		}
 	}
-	return nil, fmt.Errorf("%w: bundle ID %q não está em %s", ErrAppNotFound, bundleID, strings.Join(AppsRoots, ", "))
+	return nil, fmt.Errorf("%w: bundle ID %q is not in %s", ErrAppNotFound, bundleID, strings.Join(AppsRoots, ", "))
 }
 
-// planForApp monta o plano a partir de um App já listado (sem re-escanear).
+// planForApp builds the plan from an already-listed App (without rescanning).
 func planForApp(a App, withData bool) *Plan {
 	p := &Plan{App: a, BundleBytes: a.Size, WithData: withData}
 	if a.Running {
-		p.Refusal = "app (ou um processo de dentro dele) está em execução, ou não deu para verificar — feche-o antes de desinstalar"
+		p.Refusal = "app (or a process inside it) is running, or could not be verified — quit it before uninstalling"
 	}
 	if !strings.HasSuffix(a.Path, ".app") || !underAppsRoot(a.Path) {
-		p.Refusal = "bundle fora das raízes de apps conhecidas"
+		p.Refusal = "bundle outside the known app roots"
 	}
 	if !safeComponent(a.BundleID) || !safeComponent(a.Name) {
-		p.Refusal = fmt.Sprintf("bundle ID %q ou nome %q não é um nome de arquivo seguro (vazio, \"..\" ou com \"/\") — remova o app manualmente pelo Finder", a.BundleID, a.Name)
+		p.Refusal = fmt.Sprintf("bundle ID %q or name %q is not a safe file name (empty, \"..\" or containing \"/\") — remove the app manually via Finder", a.BundleID, a.Name)
 	}
 	p.Leftovers = candidatesFor(a)
 	return p
 }
 
-// underAppsRoot: o bundle é filho DIRETO de uma raiz de apps (o mesmo
-// formato que ListApps produz), em caminho já limpo (sem ".." no meio).
+// underAppsRoot: the bundle is a DIRECT child of an app root (the same
+// shape ListApps produces), at an already-clean path (no ".." in the middle).
 func underAppsRoot(path string) bool {
 	if path != filepath.Clean(path) {
 		return false
@@ -494,31 +493,30 @@ func underAppsRoot(path string) bool {
 	return false
 }
 
-// validateForExecute revalida o plano no limite da ação: Plan é público
-// (lib) e pode ser montado à mão — o funil decide, não quem montou
-// (ADR-014/015). Bundle = filho direto de AppsRoots, com o bundle ID e o
-// nome que o plano diz, e não rodando agora; cada leftover = um dos
-// caminhos de evidência exata do próprio app. Recusa antes de mover
-// qualquer coisa.
+// validateForExecute revalidates the plan at the action boundary: Plan is
+// public (library) and can be built by hand — the funnel decides, not
+// whoever built it (ADR-014/015). Bundle = direct child of AppsRoots, with
+// the bundle ID and name the plan claims, and not running right now; each
+// leftover = one of the app's own exact-evidence paths. Refuses before
+// moving anything.
 func validateForExecute(p *Plan) error {
 	if !strings.HasSuffix(p.App.Path, ".app") || !underAppsRoot(p.App.Path) {
-		return fmt.Errorf("bundle %q fora das raízes de apps conhecidas", p.App.Path)
+		return fmt.Errorf("bundle %q outside the known app roots", p.App.Path)
 	}
-	// O plano é foto antiga: o app pode ter sido aberto durante o picker
-	// ou o prompt de confirmação. Lê o executável do bundle AGORA (não o
-	// do plano) e a lista de processos AGORA.
+	// The plan is a stale snapshot: the app may have been opened during the
+	// picker or the confirmation prompt. Read the bundle's executable NOW
+	// (not the plan's) and the process list NOW.
 	bundleID, executable, err := readInfoPlist(p.App.Path)
 	if err != nil {
-		return fmt.Errorf("bundle %q sem evidência legível: %w", p.App.Path, err)
+		return fmt.Errorf("bundle %q has no readable evidence: %w", p.App.Path, err)
 	}
-	// Os leftovers são derivados de BundleID/Name do plano: eles têm que
-	// ser os do bundle no disco, senão um plano forjado leva os dados de
-	// outro app.
+	// Leftovers are derived from the plan's BundleID/Name: they must be the
+	// on-disk bundle's, otherwise a forged plan takes another app's data.
 	if bundleID != p.App.BundleID || strings.TrimSuffix(filepath.Base(p.App.Path), ".app") != p.App.Name {
-		return fmt.Errorf("plano não confere com o bundle no disco (%q, %q)", bundleID, filepath.Base(p.App.Path))
+		return fmt.Errorf("plan does not match the bundle on disk (%q, %q)", bundleID, filepath.Base(p.App.Path))
 	}
 	if takeSnapshot().running(p.App.Path, executable) {
-		return fmt.Errorf("%s passou a rodar depois do plano — feche-o antes de desinstalar", p.App.Name)
+		return fmt.Errorf("%s started running after the plan was made — quit it before uninstalling", p.App.Name)
 	}
 	if !p.WithData {
 		return nil
@@ -529,26 +527,26 @@ func validateForExecute(p *Plan) error {
 	}
 	for _, lo := range p.Leftovers {
 		if !allowed[lo.Path] {
-			return fmt.Errorf("leftover %q não é evidência exata de %q", lo.Path, p.App.BundleID)
+			return fmt.Errorf("leftover %q is not exact evidence of %q", lo.Path, p.App.BundleID)
 		}
 	}
 	return nil
 }
 
-// Execute move o bundle e (se WithData) os leftovers para a Lixeira.
-// Tudo reversível; toda ação logada.
+// Execute moves the bundle and (if WithData) the leftovers to the Trash.
+// Everything is reversible; every action is logged.
 func Execute(p *Plan, dryRun bool, log *core.OpLog) (int64, error) {
 	refusal := p.Refusal
 	if refusal == "" {
 		if err := validateForExecute(p); err != nil {
-			refusal = "revalidação: " + err.Error()
+			refusal = "revalidation: " + err.Error()
 		}
 	}
 	if refusal != "" {
 		if log != nil {
 			log.Append(core.OpRecord{Mode: core.ModeSkipped, Action: "kept", Path: p.App.Path, Reason: "refused: " + refusal})
 		}
-		return 0, fmt.Errorf("uninstall recusado: %s", refusal)
+		return 0, fmt.Errorf("uninstall refused: %s", refusal)
 	}
 	var total int64
 	if dryRun {
@@ -558,7 +556,7 @@ func Execute(p *Plan, dryRun bool, log *core.OpLog) (int64, error) {
 		return p.BundleBytes, nil
 	}
 	if _, err := core.MoveToTrash(p.App.Path); err != nil {
-		return 0, fmt.Errorf("bundle para lixeira: %w", err)
+		return 0, fmt.Errorf("bundle to Trash: %w", err)
 	}
 	total += p.BundleBytes
 	if log != nil {
@@ -586,8 +584,8 @@ func expand(p string) string {
 	return p
 }
 
-// maxParallel limita os workers de medição: CPUs disponíveis, teto 12
-// (walk é I/O de metadados; mais que isso não ajuda e pesa o sistema).
+// maxParallel limits the measurement workers: available CPUs, capped at 12
+// (the walk is metadata I/O; more than that doesn't help and loads the system).
 func maxParallel() int {
 	n := runtime.NumCPU()
 	if n > 12 {

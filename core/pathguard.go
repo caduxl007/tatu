@@ -8,21 +8,21 @@ import (
 	"strings"
 )
 
-// ProtectedPrefixes são raízes que a lib nunca toca, nem com sudo.
-// Espelham as áreas protegidas por SIP do macOS.
+// ProtectedPrefixes are roots the lib never touches, not even with sudo.
+// They mirror the areas macOS protects with SIP.
 var ProtectedPrefixes = []string{
 	"/System",
 	"/Library/Apple",
-	"/private/var/db/powerlog", // DBs vivos de telemetria
-	"/Library/Updates",         // staging do Software Update
+	"/private/var/db/powerlog", // live telemetry DBs
+	"/Library/Updates",         // Software Update staging
 	"/macOS Install Data",
 }
 
-// AllowedCleanRoots são as únicas raízes sob as quais alvos de limpeza
-// podem residir. Um alvo fora delas é recusado (fail-closed).
-// ~/Library/pnpm e ~/Library/Developer/Xcode entraram por ADR-009
-// (store do pnpm e build artifacts do Xcode são rebuildáveis; Archives
-// e dados de usuário sob a mesma raiz nunca viram target).
+// AllowedCleanRoots are the only roots under which cleanup targets may
+// live. A target outside them is refused (fail-closed).
+// ~/Library/pnpm and ~/Library/Developer/Xcode were added by ADR-009
+// (the pnpm store and Xcode build artifacts are rebuildable; Archives
+// and user data under the same root never become targets).
 var AllowedCleanRoots = []string{
 	"~/Library/Caches",
 	"~/Library/Logs",
@@ -37,33 +37,33 @@ var AllowedCleanRoots = []string{
 
 var ErrProtectedPath = errors.New("path is protected or outside allowed roots")
 
-// ErrUnsafeHome: HOME ausente, relativo, "/" ou inexistente. Toda raiz
-// permitida é relativa ao home — com HOME="/" a allowlist virava
-// /Library/* do sistema. Fail-closed.
+// ErrUnsafeHome: HOME missing, relative, "/" or nonexistent. Every allowed
+// root is relative to home — with HOME="/" the allowlist would become the
+// system's /Library/*. Fail-closed.
 var ErrUnsafeHome = errors.New("unsafe or missing HOME")
 
-// SafeHome devolve o home efetivo (injetado ou $HOME) se for um diretório
-// absoluto existente e não for a raiz; senão ErrUnsafeHome.
+// SafeHome returns the effective home (injected or $HOME) if it is an
+// existing absolute directory and not the root; otherwise ErrUnsafeHome.
 func SafeHome(homeOpt string) (string, error) {
 	home := homeOrEnv(homeOpt)
 	if home == "" || !filepath.IsAbs(home) {
-		return "", fmt.Errorf("%w: %q não é caminho absoluto", ErrUnsafeHome, home)
+		return "", fmt.Errorf("%w: %q is not an absolute path", ErrUnsafeHome, home)
 	}
 	home = filepath.Clean(home)
 	if home == string(filepath.Separator) {
-		return "", fmt.Errorf("%w: home é a raiz do disco", ErrUnsafeHome)
+		return "", fmt.Errorf("%w: home is the disk root", ErrUnsafeHome)
 	}
 	fi, err := os.Stat(home)
 	if err != nil || !fi.IsDir() {
-		return "", fmt.Errorf("%w: %q não é um diretório existente", ErrUnsafeHome, home)
+		return "", fmt.Errorf("%w: %q is not an existing directory", ErrUnsafeHome, home)
 	}
 	if r, err := filepath.EvalSymlinks(home); err != nil || r == string(filepath.Separator) {
-		return "", fmt.Errorf("%w: %q resolve para a raiz ou não resolve", ErrUnsafeHome, home)
+		return "", fmt.Errorf("%w: %q resolves to the root or does not resolve", ErrUnsafeHome, home)
 	}
 	return home, nil
 }
 
-// expandIn resolve ~ contra home injetado ("" = $HOME do processo).
+// expandIn resolves ~ against the injected home ("" = the process $HOME).
 func expandIn(homeOpt, p string) string {
 	if strings.HasPrefix(p, "~") {
 		return filepath.Join(homeOrEnv(homeOpt), strings.TrimPrefix(p, "~"))
@@ -71,7 +71,7 @@ func expandIn(homeOpt, p string) string {
 	return p
 }
 
-// homeOrEnv devolve o home injetado ou o do ambiente.
+// homeOrEnv returns the injected home or the environment one.
 func homeOrEnv(homeOpt string) string {
 	if homeOpt != "" {
 		return homeOpt
@@ -80,9 +80,9 @@ func homeOrEnv(homeOpt string) string {
 	return home
 }
 
-// resolve aplica EvalSymlinks + Abs; para caminhos inexistentes, resolve
-// o ancestral existente mais próximo e reapensa o resto — sem isso, um
-// target ainda não criado sob /var fica fora do prefixo /private/var.
+// resolve applies EvalSymlinks + Abs; for nonexistent paths, it resolves
+// the nearest existing ancestor and re-appends the rest — without this, a
+// not-yet-created target under /var falls outside the /private/var prefix.
 func resolve(p string) string {
 	return resolveIn("", p)
 }
@@ -92,7 +92,7 @@ func resolveIn(homeOpt, p string) string {
 	if r, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = r
 	} else {
-		// Sobe até o ancestral existente mais próximo, resolve e reapensa.
+		// Walk up to the nearest existing ancestor, resolve it and re-append.
 		var suffix []string
 		dir, base := filepath.Split(abs)
 		if base != "" {
@@ -124,8 +124,8 @@ func resolveIn(homeOpt, p string) string {
 	return abs
 }
 
-// rootIsReal: nenhum componente entre o home e a raiz permitida é symlink
-// (Lstat em cada nível: Library, Library/Logs…).
+// rootIsReal: no component between home and the allowed root is a symlink
+// (Lstat at each level: Library, Library/Logs…).
 func rootIsReal(homeOpt, root string) bool {
 	home := filepath.Clean(homeOrEnv(homeOpt))
 	rel, err := filepath.Rel(home, filepath.Clean(expandIn(homeOpt, root)))
@@ -137,7 +137,7 @@ func rootIsReal(homeOpt, root string) bool {
 		cur = filepath.Join(cur, part)
 		fi, err := os.Lstat(cur)
 		if os.IsNotExist(err) {
-			return true // ainda não existe: nada a alargar
+			return true // does not exist yet: nothing to widen
 		}
 		if err != nil {
 			return false
@@ -149,13 +149,13 @@ func rootIsReal(homeOpt, root string) bool {
 	return true
 }
 
-// ValidateCleanPath valida que path é um alvo de limpeza legítimo
-// (contra o $HOME do processo). Embutidores usam ValidateCleanPathIn.
+// ValidateCleanPath validates that path is a legitimate cleanup target
+// (against the process $HOME). Embedders use ValidateCleanPathIn.
 func ValidateCleanPath(path string) error {
 	return ValidateCleanPathIn("", path)
 }
 
-// ValidateCleanPathIn é ValidateCleanPath com home injetado ("" = $HOME).
+// ValidateCleanPathIn is ValidateCleanPath with an injected home ("" = $HOME).
 func ValidateCleanPathIn(homeOpt, path string) error {
 	if _, err := SafeHome(homeOpt); err != nil {
 		return fmt.Errorf("%w (%v)", ErrProtectedPath, err)
@@ -169,15 +169,15 @@ func ValidateCleanPathIn(homeOpt, path string) error {
 			return ErrProtectedPath
 		}
 	}
-	// home também em espaço resolvido (symlinks): /var vs /private/var
+	// home also in resolved space (symlinks): /var vs /private/var
 	home := resolveIn(homeOpt, "~")
 	for _, root := range AllowedCleanRoots {
 		r := resolveIn(homeOpt, root)
 		if resolved == r || strings.HasPrefix(resolved, r+string(filepath.Separator)) {
-			// raiz (ou ~/Library no caminho) que é symlink alarga a allowlist:
-			// ~/Library/Logs -> ~ faria user-logs limpar o home inteiro
+			// a root (or ~/Library in the path) that is a symlink widens the allowlist:
+			// ~/Library/Logs -> ~ would make user-logs clean the entire home
 			if !rootIsReal(homeOpt, root) {
-				return fmt.Errorf("%w: raiz %s é (ou passa por) um symlink", ErrProtectedPath, root)
+				return fmt.Errorf("%w: root %s is (or passes through) a symlink", ErrProtectedPath, root)
 			}
 			if resolved != home && !strings.HasPrefix(resolved, home+string(filepath.Separator)) {
 				return ErrProtectedPath
@@ -188,12 +188,13 @@ func ValidateCleanPathIn(homeOpt, path string) error {
 	return ErrProtectedPath
 }
 
-// PathWithin informa se p é dir ou está sob dir (caminhos já resolvidos).
-// O APFS não diferencia maiúsculas: `~/library` É `~/Library`. Compara sem
-// caixa (lado conservador: em volume case-sensitive no máximo protege a
-// mais) e, para o que existe no disco, também por identidade de arquivo
-// (os.SameFile) — cobre normalização Unicode e grafias que a string não
-// pega. Base de toda checagem de área/sobreposição que PROTEGE algo.
+// PathWithin reports whether p is dir or lies under dir (already-resolved
+// paths). APFS is case-insensitive: `~/library` IS `~/Library`. It compares
+// case-insensitively (the conservative side: on a case-sensitive volume it
+// at most protects too much) and, for what exists on disk, also by file
+// identity (os.SameFile) — covering Unicode normalization and spellings the
+// string comparison misses. Basis of every area/overlap check that PROTECTS
+// something.
 func PathWithin(p, dir string) bool {
 	if withinFold(p, dir) {
 		return true

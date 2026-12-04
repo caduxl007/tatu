@@ -9,7 +9,7 @@ import (
 	"github.com/caduxl007/tatu/clean"
 )
 
-// A stdlib não parseia "30d"; o flag próprio aceita d/w além de s…h.
+// The stdlib does not parse "30d"; our own flag accepts d/w besides s…h.
 func TestDurationFlag(t *testing.T) {
 	cases := map[string]time.Duration{
 		"30d":    30 * 24 * time.Hour,
@@ -18,7 +18,7 @@ func TestDurationFlag(t *testing.T) {
 		"48h":    48 * time.Hour,
 		"90m":    90 * time.Minute,
 		"10s":    10 * time.Second,
-		"1w2d":   0, // composto não suportado: erro
+		"1w2d":   0, // compound unsupported: error
 		"banana": 0,
 		"":       0,
 	}
@@ -27,7 +27,7 @@ func TestDurationFlag(t *testing.T) {
 		err := d.Set(in)
 		if want == 0 && in != "10s" {
 			if err == nil {
-				t.Errorf("%q deveria falhar", in)
+				t.Errorf("%q should fail", in)
 			}
 			continue
 		}
@@ -41,7 +41,7 @@ func TestDurationFlag(t *testing.T) {
 	}
 }
 
-// planTotal soma apenas itens elegíveis (recusado/whitelisted fora).
+// planTotal sums only eligible items (refused/whitelisted excluded).
 func TestPlanTotal(t *testing.T) {
 	items := []clean.PlanItem{
 		{Size: 100},
@@ -53,7 +53,7 @@ func TestPlanTotal(t *testing.T) {
 	}
 }
 
-// Em pipe/buffer, usageTo não emite escapes ANSI do mascote.
+// On a pipe/buffer, usageTo emits no ANSI escapes for the mascot.
 func TestUsagePlainWhenPiped(t *testing.T) {
 	var buf bytes.Buffer
 	usageTo(&buf)
@@ -66,13 +66,13 @@ func TestUsagePlainWhenPiped(t *testing.T) {
 	}
 }
 
-// Duração negativa passava pelo time.ParseDuration ("-24h") e, no purge,
-// cutoff no futuro = TODO artifact elegível, inclusive projeto em uso.
+// A negative duration used to pass time.ParseDuration ("-24h") and, in purge,
+// a cutoff in the future = EVERY artifact eligible, including projects in use.
 func TestDurationFlagRejectsNegative(t *testing.T) {
 	for _, in := range []string{"-24h", "-1s", "-1d"} {
 		var d durationFlag
 		if err := d.Set(in); err == nil {
-			t.Errorf("%q deveria ser recusado", in)
+			t.Errorf("%q should be refused", in)
 		}
 	}
 }
@@ -82,8 +82,8 @@ func TestPurgeRefusesAgeBelowMinimum(t *testing.T) {
 	stdinPipe(t)
 	for _, age := range []string{"0s", "30m"} {
 		err := cmdPurge([]string{"--older-than", age, "--dry-run", "--json"})
-		if err == nil || !strings.Contains(err.Error(), "mínimo") {
-			t.Errorf("--older-than %s deveria ser recusado (proteção de idade desligada), err=%v", age, err)
+		if err == nil || !strings.Contains(err.Error(), "minimum") {
+			t.Errorf("--older-than %s should be refused (age protection disabled), err=%v", age, err)
 		}
 	}
 }

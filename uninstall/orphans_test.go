@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// writePlist grava um Info.plist mínimo em qualquer caminho.
+// writePlist writes a minimal Info.plist at any path.
 func writePlist(t *testing.T, path, bundleID string) {
 	t.Helper()
 	os.MkdirAll(filepath.Dir(path), 0o755)
@@ -33,20 +33,20 @@ func orphanPaths(home string) map[string]bool {
 	return out
 }
 
-// Dados de apps INSTALADOS apareciam como órfãos e iam para a Lixeira:
-// inventário só via Contents/Info.plist de filhos diretos e comparação de
-// bundle ID com caixa (ADR-023).
+// Data of INSTALLED apps showed up as orphans and went to the Trash:
+// the inventory only saw Contents/Info.plist of direct children and
+// compared bundle IDs case-sensitively (ADR-023).
 func TestOrphansNeverIncludeInstalledAppsData(t *testing.T) {
 	home := newHome(t)
 	withFakeSystemApps(t, home)
 	noSpotlight(t)
 	apps := filepath.Join(home, "Applications")
 
-	// Setapp: app numa subpasta das raízes
+	// Setapp: app in a subfolder of the roots
 	writePlist(t, filepath.Join(apps, "Setapp", "CleanShot X.app", "Contents", "Info.plist"), "pl.maketheweb.cleanshotx-setapp")
-	// app de iOS no Mac: sem Contents/, Info.plist dentro de Wrapper/
+	// iOS app on the Mac: no Contents/, Info.plist inside Wrapper/
 	writePlist(t, filepath.Join(apps, "Netflix.app", "Wrapper", "Netflix.app", "Info.plist"), "com.netflix.Netflix")
-	// instalado como dev.zed.Zed; dados em dev.zed.zed (só a caixa muda)
+	// installed as dev.zed.Zed; data in dev.zed.zed (only the case differs)
 	writePlist(t, filepath.Join(apps, "Zed.app", "Contents", "Info.plist"), "dev.zed.Zed")
 
 	lib := filepath.Join(home, "Library")
@@ -54,8 +54,8 @@ func TestOrphansNeverIncludeInstalledAppsData(t *testing.T) {
 		"Containers/pl.maketheweb.cleanshotx-setapp/x",
 		"Containers/com.netflix.Netflix/x",
 		"Application Support/dev.zed.zed/x",
-		"Preferences/com.microsoft.office.plist", // domínio compartilhado, não é app
-		"Caches/io.fantasma.app/x",               // órfão legítimo
+		"Preferences/com.microsoft.office.plist", // shared domain, not an app
+		"Caches/io.ghost.app/x",                  // legitimate orphan
 	} {
 		seedFile(t, filepath.Join(lib, p), 10)
 	}
@@ -68,42 +68,42 @@ func TestOrphansNeverIncludeInstalledAppsData(t *testing.T) {
 		"Library/Preferences/com.microsoft.office.plist",
 	} {
 		if got[bad] {
-			t.Errorf("%s pertence a app instalado / não é app, mas foi marcado órfão", bad)
+			t.Errorf("%s belongs to an installed app / is not an app, but was marked orphan", bad)
 		}
 	}
-	if !got["Library/Caches/io.fantasma.app"] {
-		t.Errorf("órfão legítimo sumiu: %v", got)
+	if !got["Library/Caches/io.ghost.app"] {
+		t.Errorf("legitimate orphan disappeared: %v", got)
 	}
 }
 
-// Spotlight acha apps fora das raízes (outro volume, ~/Downloads…).
+// Spotlight finds apps outside the roots (another volume, ~/Downloads…).
 func TestOrphansConsultSpotlightInventory(t *testing.T) {
 	home := newHome(t)
 	withFakeSystemApps(t, home)
 	orig := SpotlightBundleIDs
-	SpotlightBundleIDs = func() []string { return []string{"com.exemplo.ExternalDrive"} }
+	SpotlightBundleIDs = func() []string { return []string{"com.example.ExternalDrive"} }
 	t.Cleanup(func() { SpotlightBundleIDs = orig })
-	seedFile(t, filepath.Join(home, "Library", "Containers", "com.exemplo.externaldrive", "x"), 10)
-	if orphanPaths(home)["Library/Containers/com.exemplo.externaldrive"] {
-		t.Error("app instalado fora das raízes (via Spotlight) foi marcado órfão")
+	seedFile(t, filepath.Join(home, "Library", "Containers", "com.example.externaldrive", "x"), 10)
+	if orphanPaths(home)["Library/Containers/com.example.externaldrive"] {
+		t.Error("app installed outside the roots (via Spotlight) was marked orphan")
 	}
 }
 
-// Dado compartilhado do fabricante (com.raycast.shared) com um app dele
-// instalado (com.raycast.macos): não é órfão. Prefixo de fabricante só
-// serve para RECUSAR, nunca para apagar (ADR-010).
+// Vendor-shared data (com.raycast.shared) with an app from that vendor
+// installed (com.raycast.macos): not an orphan. Vendor prefix only
+// serves to REFUSE, never to delete (ADR-010).
 func TestOrphansKeepVendorSharedDataOfInstalledVendor(t *testing.T) {
 	home := newHome(t)
 	withFakeSystemApps(t, home)
 	fakeApp(t, home, "Raycast", "com.raycast.macos", "Raycast")
 	lib := filepath.Join(home, "Library")
 	seedFile(t, filepath.Join(lib, "Application Support", "com.raycast.shared", "x"), 10)
-	seedFile(t, filepath.Join(lib, "Caches", "com.outrofabricante.app", "x"), 10)
+	seedFile(t, filepath.Join(lib, "Caches", "com.othervendor.app", "x"), 10)
 	got := orphanPaths(home)
 	if got["Library/Application Support/com.raycast.shared"] {
-		t.Error("dado compartilhado do Raycast (instalado) marcado como órfão")
+		t.Error("shared data of Raycast (installed) marked as orphan")
 	}
-	if !got["Library/Caches/com.outrofabricante.app"] {
-		t.Error("órfão de fabricante sem app instalado deveria continuar aparecendo")
+	if !got["Library/Caches/com.othervendor.app"] {
+		t.Error("orphan of a vendor with no installed app should still show up")
 	}
 }

@@ -1,4 +1,4 @@
-// Package status coleta métricas de saúde do sistema (read-only).
+// Package status collects system health metrics (read-only).
 package status
 
 import (
@@ -16,12 +16,12 @@ var (
 	cachedHostname string
 )
 
-// MinInterval evita hammering do sistema em watch muito agressivo.
+// MinInterval avoids hammering the system with an overly aggressive watch.
 const MinInterval = 250 * time.Millisecond
 
-// Watch emite snapshots periódicos até o contexto ser cancelado
-// (padrão NDJSON: uma linha JSON por snapshot). Degrada como Collect:
-// um collector falho vira collect_errors, não derruba o stream.
+// Watch emits periodic snapshots until the context is cancelled
+// (NDJSON pattern: one JSON line per snapshot). Degrades like Collect:
+// a failing collector becomes collect_errors, it does not bring the stream down.
 func Watch(ctx context.Context, interval time.Duration, emit func(*Snapshot)) error {
 	if interval < MinInterval {
 		interval = MinInterval
@@ -29,8 +29,8 @@ func Watch(ctx context.Context, interval time.Duration, emit func(*Snapshot)) er
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		// Ticker e cancelamento podem estar prontos juntos (coleta lenta);
-		// o select escolhe ao acaso — cancelado nunca emite de novo.
+		// Ticker and cancellation may be ready together (slow collection);
+		// select picks at random — once cancelled, it never emits again.
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -45,7 +45,7 @@ func Watch(ctx context.Context, interval time.Duration, emit func(*Snapshot)) er
 	}
 }
 
-// Disk info de um volume.
+// Disk holds the info of a volume.
 type Disk struct {
 	MountPoint string  `json:"mount_point"`
 	TotalBytes uint64  `json:"total_bytes"`
@@ -53,14 +53,14 @@ type Disk struct {
 	UsedPct    float64 `json:"used_percent"`
 }
 
-// Memory info de memória (páginas do vm_stat).
+// Memory holds memory info (vm_stat pages).
 type Memory struct {
 	TotalBytes  uint64  `json:"total_bytes"`
 	UsedBytes   uint64  `json:"used_bytes"`
 	UsedPercent float64 `json:"used_percent"`
 }
 
-// Snapshot é a saída de `status --json`.
+// Snapshot is the output of `status --json`.
 type Snapshot struct {
 	Host        string    `json:"host"`
 	Time        time.Time `json:"time"`
@@ -69,9 +69,9 @@ type Snapshot struct {
 	CollectErrs []string  `json:"collect_errors,omitempty"`
 }
 
-// Collect reúne métricas com timeout curto; degrada em vez de falhar.
-// O hostname é cacheado (sync.Once): não muda durante o processo e o
-// watch emite snapshots a cada 2s sem re-executar por tick.
+// Collect gathers metrics with a short timeout; degrades instead of failing.
+// The hostname is cached (sync.Once): it does not change during the process
+// and watch emits snapshots every 2s without re-running it on each tick.
 func Collect(ctx context.Context) *Snapshot {
 	s := &Snapshot{Time: time.Now().UTC()}
 	hostnameOnce.Do(func() {
@@ -106,9 +106,9 @@ func diskFor(mount string) (Disk, error) {
 	return Disk{MountPoint: mount, TotalBytes: total, FreeBytes: free, UsedPct: used}, nil
 }
 
-// memory usa sysctl hw.memsize + vm_stat (com contexto). O tamanho de
-// página vem do PRÓPRIO vm_stat ("page size of N bytes") — hardcode
-// de 16KB multiplicava por 4x a RAM usada em Intel (página de 4KB).
+// memory uses sysctl hw.memsize + vm_stat (with a context). The page size
+// comes from vm_stat ITSELF ("page size of N bytes") — a hardcoded 16KB
+// multiplied the used RAM by 4x on Intel (4KB pages).
 func memory(ctx context.Context) (*Memory, error) {
 	total, err := sysctlUint64(ctx, "hw.memsize")
 	if err != nil {
@@ -123,7 +123,7 @@ func memory(ctx context.Context) (*Memory, error) {
 		return nil, errors.New("vm_stat: no page counts parsed")
 	}
 	if pageSize == 0 {
-		pageSize = 16384 // fallback documentado; ARM usa 16K
+		pageSize = 16384 // documented fallback; ARM uses 16K
 	}
 	used := pages * pageSize
 	if used > total {
@@ -136,11 +136,11 @@ func memory(ctx context.Context) (*Memory, error) {
 	}, nil
 }
 
-// parseVMStat soma páginas usadas (active + inactive + wired + speculative)
-// e extrai o page size do cabeçalho ("page size of 4096 bytes").
+// parseVMStat sums used pages (active + inactive + wired + speculative)
+// and extracts the page size from the header ("page size of 4096 bytes").
 func parseVMStat(out string) (sum, pageSize uint64) {
 	for _, line := range splitLines(out) {
-		// cabeçalho: "Mach VM page size of 4096 bytes" ou similar
+		// header: "Mach VM page size of 4096 bytes" or similar
 		if idx := strings.Index(line, "page size of "); idx >= 0 {
 			pageSize = parseLeadingUint(line[idx+len("page size of "):])
 		}
@@ -164,7 +164,7 @@ func parseVMStat(out string) (sum, pageSize uint64) {
 	return sum, pageSize
 }
 
-// parseLeadingUint lê os dígitos à frente de s (0 se não houver).
+// parseLeadingUint reads the leading digits of s (0 if there are none).
 func parseLeadingUint(s string) uint64 {
 	var v uint64
 	for i := 0; i < len(s) && s[i] >= '0' && s[i] <= '9'; i++ {

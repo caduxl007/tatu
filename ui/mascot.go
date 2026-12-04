@@ -7,25 +7,25 @@ import (
 	"strings"
 )
 
-// Paleta lineless do mini-mascote de terminal (areia dourada, terracota,
-// cobre e ardósia — pensada para contrastar limpo tanto em temas escuros
-// quanto claros, sem contorno preto serrilhado).
+// Lineless palette of the terminal mini-mascot (golden sand, terracotta,
+// copper and slate — designed to contrast cleanly on both dark and light
+// themes, with no jagged black outline).
 var mascotPalette = map[byte][3]uint8{
-	'A': {236, 183, 115}, // areia dourada clara (rosto, orelha, luz)
-	'B': {201, 145, 89},  // ocre quente (sombra suave do rosto e patas)
-	'J': {158, 110, 72},  // ocre escuro (dobra da pata e cauda)
-	'C': {204, 102, 62},  // terracota vivo (escudo frontal)
-	'I': {178, 87, 54},   // terracota sombra (colar)
-	'E': {200, 123, 74},  // cobre das 3 bandas móveis
-	'D': {83, 100, 120},  // ardósia azulada da carapaça
-	'K': {34, 38, 46},    // vinco interno entre placas da carapaça
-	'F': {56, 31, 27},    // olho expresso escuro
-	'G': {255, 255, 255}, // brilho 1px do olho
-	'H': {243, 114, 93},  // pontinha coral do focinho
+	'A': {236, 183, 115}, // light golden sand (face, ear, highlight)
+	'B': {201, 145, 89},  // warm ochre (soft shadow of the face and paws)
+	'J': {158, 110, 72},  // dark ochre (paw fold and tail)
+	'C': {204, 102, 62},  // vivid terracotta (front shield)
+	'I': {178, 87, 54},   // shadow terracotta (collar)
+	'E': {200, 123, 74},  // copper of the 3 movable bands
+	'D': {83, 100, 120},  // bluish slate of the shell
+	'K': {34, 38, 46},    // inner crease between shell plates
+	'F': {56, 31, 27},    // dark expressive eye
+	'G': {255, 255, 255}, // 1px eye highlight
+	'H': {243, 114, 93},  // coral tip of the snout
 }
 
-// Grade 24x18 do tatu sentado olhando para a direita (renderiza em
-// 24 colunas x 9 linhas via half-blocks Unicode ▀/▄/█).
+// 24x18 grid of the armadillo sitting and looking right (renders in
+// 24 columns x 9 rows via Unicode half-blocks ▀/▄/█).
 var mascotGrid = [18]string{
 	".............AA...BB....",
 	".............ABA.BBB....",
@@ -47,8 +47,8 @@ var mascotGrid = [18]string{
 	".JEDE..AAAAA.BBB........",
 }
 
-// MascotLines retorna as 9 linhas ANSI TrueColor (24 colunas visuais cada)
-// do mascote pixel art do tatu usando half-blocks Unicode.
+// MascotLines returns the 9 ANSI TrueColor lines (24 visual columns each)
+// of the armadillo pixel art mascot using Unicode half-blocks.
 func MascotLines() []string {
 	lines := make([]string, 0, len(mascotGrid)/2)
 	w := len(mascotGrid[0])
@@ -90,7 +90,7 @@ func MascotLines() []string {
 	return lines
 }
 
-// Mascot retorna o sprite ANSI completo terminado em quebra de linha.
+// Mascot returns the complete ANSI sprite ending in a newline.
 func Mascot() string {
 	return strings.Join(MascotLines(), "\n") + "\n"
 }
@@ -105,15 +105,15 @@ func canColorTTY(w io.Writer) bool {
 	return true
 }
 
-// Banner imprime o cabeçalho do tatu: em TTY colorido mostra o mascote
-// pixel art olhando para o bloco de identidade; em pipes, redirecionamentos
-// ou NO_COLOR emite apenas uma linha de texto puro (sem escapes ANSI).
+// Banner prints the tatu header: on a color TTY it shows the pixel art
+// mascot looking at the identity block; on pipes, redirects or NO_COLOR it
+// emits only a plain text line (no ANSI escapes).
 func Banner(w io.Writer, version string) {
 	if !canColorTTY(w) {
 		if version != "" {
-			fmt.Fprintf(w, "tatu %s — limpeza segura para macOS\n", version)
+			fmt.Fprintf(w, "tatu %s — safe cleanup for macOS\n", version)
 		} else {
-			fmt.Fprintln(w, "tatu — limpeza segura para macOS")
+			fmt.Fprintln(w, "tatu — safe cleanup for macOS")
 		}
 		return
 	}
@@ -128,10 +128,10 @@ func Banner(w io.Writer, version string) {
 	}
 	info := map[int]string{
 		2: title,
-		3: "limpeza segura para macOS",
+		3: "safe cleanup for macOS",
 		4: Dim + "─────────────────────────────────────────" + Reset,
 		5: Green + "✓" + Reset + " allowlist · " + Green + "✓" + Reset + " fail-closed · " + Green + "✓" + Reset + " preview",
-		6: Dim + "stdlib pura · zero dependências · oplog" + Reset,
+		6: Dim + "pure stdlib · zero dependencies · oplog" + Reset,
 	}
 	fmt.Fprintln(w)
 	for i, line := range MascotLines() {

@@ -9,25 +9,25 @@ import (
 	"unsafe"
 )
 
-// SelectItem é uma linha do picker interativo.
+// SelectItem is a line of the interactive picker.
 type SelectItem struct {
 	Label    string
-	Right    string // coluna direita (tamanho etc.)
-	Detail   string // linha secundária (bundle id etc.)
-	Disabled bool   // visível mas não selecionável (ex.: app rodando)
-	Hint     string // motivo do Disabled
+	Right    string // right column (size etc.)
+	Detail   string // secondary line (bundle id etc.)
+	Disabled bool   // visible but not selectable (e.g. app running)
+	Hint     string // reason for Disabled
 }
 
-// SelectResults devolve índices marcados e se houve confirmação.
+// SelectResults holds the checked indices and whether the user aborted.
 type SelectResults struct {
 	Selected []int
 	Aborted  bool
 }
 
-// Select abre o picker interativo multi-seleção.
-// openTTY abre o terminal de controle (/dev/tty). Funciona mesmo com
-// stdin/stdout redirecionados — o stty e a leitura de teclas usam este
-// arquivo, não os pipes herdados.
+// Select opens the interactive multi-select picker.
+// openTTY opens the controlling terminal (/dev/tty). Works even with
+// stdin/stdout redirected — stty and key reading use this file, not the
+// inherited pipes.
 func openTTY() (*os.File, error) {
 	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
@@ -35,38 +35,38 @@ func openTTY() (*os.File, error) {
 	}
 	if !IsTTY(f) {
 		f.Close()
-		return nil, fmt.Errorf("/dev/tty não é um terminal")
+		return nil, fmt.Errorf("/dev/tty is not a terminal")
 	}
 	return f, nil
 }
 
-// Teclas: ↑/↓ ou j/k navega, espaço marca, a marca todas as visíveis,
-// / digita busca, enter confirma, q/esc/Ctrl-C aborta.
-// Requer terminal de controle; sem ele retorna erro — batch programático
-// usa flags/JSON.
+// Keys: ↑/↓ or j/k navigate, space toggles, a checks all visible,
+// / types a search, enter confirms, q/esc/Ctrl-C aborts.
+// Requires a controlling terminal; without one it returns an error —
+// programmatic batch use goes through flags/JSON.
 func Select(w *os.File, title string, items []SelectItem) (*SelectResults, error) {
 	if !IsTTY(w) {
-		return nil, fmt.Errorf("seleção interativa requer terminal; use --list/--bundle (ou --json) em pipes")
+		return nil, fmt.Errorf("interactive selection requires a terminal; use --list/--bundle (or --json) on pipes")
 	}
 	if len(items) == 0 {
 		return &SelectResults{Aborted: true}, nil
 	}
 
-	// Terminal de controle: preferimos /dev/tty; se indisponível, o stdin
-	// precisa ser TTY (caso clássico). Sem um dos dois, não há como ler.
+	// Controlling terminal: we prefer /dev/tty; if unavailable, stdin must
+	// be a TTY (the classic case). Without either, there is no way to read.
 	tty, err := openTTY()
 	if err != nil {
 		if !IsTTY(os.Stdin) {
-			return nil, fmt.Errorf("seleção interativa requer terminal; use --list/--bundle (ou --json) em pipes")
+			return nil, fmt.Errorf("interactive selection requires a terminal; use --list/--bundle (or --json) on pipes")
 		}
 		tty = os.Stdin
 	} else {
 		defer tty.Close()
 	}
 
-	// Raw mode no terminal de controle (não nos pipes herdados).
-	// raw e sane usam o MESMO fd — restaurar sem o tty deixa o terminal
-	// em raw após a saída (shell "lagado" é o sintoma).
+	// Raw mode on the controlling terminal (not on the inherited pipes).
+	// raw and sane use the SAME fd — restoring without the tty leaves the
+	// terminal in raw mode after exit (a "laggy" shell is the symptom).
 	sttyRaw := exec.Command("stty", "raw", "-echo")
 	sttyRaw.Stdin = tty
 	if out, serr := sttyRaw.CombinedOutput(); serr != nil {
@@ -102,11 +102,11 @@ type selectState struct {
 	checked []bool
 	cursor  int
 	query   string
-	search  bool // digitando busca
-	aborted bool // q/Esc/Ctrl-C/Ctrl-D: cancela, NÃO confirma
+	search  bool // typing a search
+	aborted bool // q/Esc/Ctrl-C/Ctrl-D: cancels, does NOT confirm
 }
 
-// visible devolve os índices filtrados pela busca corrente.
+// visible returns the indices filtered by the current search.
 func (s *selectState) visible() []int {
 	var out []int
 	q := strings.ToLower(s.query)
@@ -133,16 +133,16 @@ func selectResultsOf(s *selectState, aborted bool) *SelectResults {
 	return &SelectResults{Selected: sel}
 }
 
-// handleSelectKey processa uma tecla; retorna true quando é para sair.
-// SAIR tem dois significados: enter CONFIRMA (aborted=false), q/Esc/
-// Ctrl-C/Ctrl-D ABORTA (aborted=true) — o caller decide por s.aborted.
+// handleSelectKey processes a key; returns true when it is time to exit.
+// Exiting has two meanings: enter CONFIRMS (aborted=false), q/Esc/
+// Ctrl-C/Ctrl-D ABORTS (aborted=true) — the caller decides via s.aborted.
 func handleSelectKey(s *selectState, key []byte) bool {
 	vis := s.visible()
 	if s.search {
 		switch {
-		case len(key) == 1 && key[0] == 27: // esc sai da busca
+		case len(key) == 1 && key[0] == 27: // esc leaves the search
 			s.search = false
-		case len(key) == 1 && key[0] == 13: // enter confirma busca
+		case len(key) == 1 && key[0] == 13: // enter confirms the search
 			s.search = false
 		case len(key) == 1 && (key[0] == 127 || key[0] == 8): // backspace
 			if len(s.query) > 0 {
@@ -163,7 +163,7 @@ func handleSelectKey(s *selectState, key []byte) bool {
 		}
 	case len(key) == 1:
 		switch key[0] {
-		case 13: // enter: confirma a seleção corrente
+		case 13: // enter: confirms the current selection
 			return true
 		case ' ':
 			if len(vis) > 0 {
@@ -185,10 +185,10 @@ func handleSelectKey(s *selectState, key []byte) bool {
 		case '/':
 			s.search = true
 			s.query = ""
-		case 'q', 27, 3, 4: // q, esc, Ctrl-C, Ctrl-D: ABORTA
+		case 'q', 27, 3, 4: // q, esc, Ctrl-C, Ctrl-D: ABORTS
 			s.aborted = true
 			return true
-		case 9: // tab alterna
+		case 9: // tab toggles
 			if len(vis) > 0 {
 				i := vis[clamp(s.cursor, 0, len(vis)-1)]
 				if !s.items[i].Disabled {
@@ -205,7 +205,7 @@ func (s *selectState) moveCursor(vis []int, delta int) {
 	if len(vis) == 0 {
 		return
 	}
-	// cursor é índice dentro dos visíveis
+	// cursor is an index within the visible items
 	s.cursor = clamp(s.cursor+delta, 0, len(vis)-1)
 }
 
@@ -234,13 +234,14 @@ func termSize(f *os.File) (rows, cols int) {
 	return int(ws.Row), int(ws.Col)
 }
 
-// renderSelect repinta o picker. Em raw mode \n NÃO volta à coluna 0:
-// toda quebra de linha é \r\n explícito, ou a tela vira escada.
-// A lista tem viewport (janela com scroll) para caber na altura do
-// terminal — sem isso, listas longas estouram a tela e sujam o redraw.
+// renderSelect repaints the picker. In raw mode \n does NOT return to
+// column 0: every line break is an explicit \r\n, or the screen turns
+// into a staircase. The list has a viewport (scrolling window) to fit the
+// terminal height — without it, long lists overflow the screen and
+// corrupt the redraw.
 func renderSelect(w *os.File, s *selectState, rows int) {
 	var b strings.Builder
-	b.WriteString("\033[H\033[J") // cursor ao topo, limpa o resto
+	b.WriteString("\033[H\033[J") // cursor to the top, clear the rest
 
 	vis := s.visible()
 	nChecked := 0
@@ -250,7 +251,7 @@ func renderSelect(w *os.File, s *selectState, rows int) {
 		}
 	}
 
-	// viewport: cabeçalho (1) + rodapé (2~3) reservam linhas
+	// viewport: header (1) + footer (2~3) reserve lines
 	listHeight := rows - 4
 	if listHeight < 3 {
 		listHeight = 3
@@ -265,9 +266,9 @@ func renderSelect(w *os.File, s *selectState, rows int) {
 	}
 
 	fmt.Fprintf(&b, "\r\n\033[1m%s\033[0m %s\r\n", s.title,
-		Dim+"(espaço marca · a todas · / busca · enter confirma · q sai)"+Reset)
+		Dim+"(space toggles · a all · / search · enter confirms · q quits)"+Reset)
 	if len(vis) == 0 {
-		fmt.Fprintf(&b, " %ssem resultados para %q%s\r\n", Dim, s.query, Reset)
+		fmt.Fprintf(&b, " %sno results for %q%s\r\n", Dim, s.query, Reset)
 	}
 	for vi := start; vi < end; vi++ {
 		i := vis[vi]
@@ -290,11 +291,11 @@ func renderSelect(w *os.File, s *selectState, rows int) {
 			cursorMark, color, mark, Reset, it.Label, it.Right, it.Detail, disabledSuffix)
 	}
 	if len(vis) > listHeight {
-		fmt.Fprintf(&b, " %s… %d–%d de %d (j/k rola)%s\r\n", Dim, start+1, end, len(vis), Reset)
+		fmt.Fprintf(&b, " %s… %d–%d of %d (j/k scrolls)%s\r\n", Dim, start+1, end, len(vis), Reset)
 	}
-	fmt.Fprintf(&b, "\r\n %d/%d selecionados%s\r\n", nChecked, len(s.items), Dim+"· enter para revisar"+Reset)
+	fmt.Fprintf(&b, "\r\n %d/%d selected%s\r\n", nChecked, len(s.items), Dim+"· enter to review"+Reset)
 	if s.search {
-		fmt.Fprintf(&b, " busca: %s█\r\n", s.query)
+		fmt.Fprintf(&b, " search: %s█\r\n", s.query)
 	}
 	fmt.Fprint(w, b.String())
 }

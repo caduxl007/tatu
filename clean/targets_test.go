@@ -8,8 +8,8 @@ import (
 	"github.com/caduxl007/tatu/core"
 )
 
-// Invariante: todo target padrão precisa passar pelo pathguard.
-// Um target novo que não passa falha aqui antes de ferir um usuário.
+// Invariant: every default target must pass the pathguard.
+// A new target that does not pass fails here before it hurts a user.
 func TestDefaultTargetsAllValidate(t *testing.T) {
 	newHome(t)
 	plan, err := Plan(DefaultTargets())
@@ -18,13 +18,13 @@ func TestDefaultTargetsAllValidate(t *testing.T) {
 	}
 	for _, it := range plan {
 		if it.Error != "" {
-			t.Errorf("target %s recusado: %s", it.Target.ID, it.Error)
+			t.Errorf("target %s refused: %s", it.Target.ID, it.Error)
 		}
 	}
 }
 
-// O target amplo não mede o subtree de targets específicos:
-// sem isso o total do plano contaria o mesmo bytes duas vezes.
+// The broad target does not measure the subtree of specific targets:
+// without this the plan total would count the same bytes twice.
 func TestNestedTargetsNotDoubleCounted(t *testing.T) {
 	home := newHome(t)
 	big := seedCache(t, home, "Library/Caches/Yarn", 10000)
@@ -46,17 +46,17 @@ func TestNestedTargetsNotDoubleCounted(t *testing.T) {
 		byID[it.Target.ID] = it.Size
 	}
 	if total != 13000 {
-		t.Fatalf("total = %d, want 13000 (10000 + 3000, sem dupla contagem)", total)
+		t.Fatalf("total = %d, want 13000 (10000 + 3000, no double-counting)", total)
 	}
 	if byID["yarn"] != 10000 {
 		t.Fatalf("yarn = %d, want 10000", byID["yarn"])
 	}
 	if byID["caches"] != 3000 {
-		t.Fatalf("caches = %d, want 3000 (Yarn excluído)", byID["caches"])
+		t.Fatalf("caches = %d, want 3000 (Yarn excluded)", byID["caches"])
 	}
 }
 
-// Na execução, o target amplo preserva o subtree do específico.
+// At execution, the broad target preserves the specific one's subtree.
 func TestExecuteNestedTargetPreservedByBroad(t *testing.T) {
 	home := newHome(t)
 	yarn := seedCache(t, home, "Library/Caches/Yarn", 10000)
@@ -76,8 +76,8 @@ func TestExecuteNestedTargetPreservedByBroad(t *testing.T) {
 	if total != 13000 || freed["caches"] != 3000 || freed["yarn"] != 10000 {
 		t.Fatalf("total=%d freed=%v, want 13000 {caches:3000, yarn:10000}", total, freed)
 	}
-	// Yarn foi limpo pelo PRÓPRIO target (conteúdo), diretório preservado;
-	// o broad target não apagou o diretório Yarn do outro target.
+	// Yarn was cleaned by its OWN target (content), directory preserved;
+	// the broad target did not delete the other target's Yarn directory.
 	mustExist(t, yarn)
 	if entries, _ := os.ReadDir(yarn); len(entries) != 0 {
 		t.Fatalf("yarn dir should be empty after clean, has %d entries", len(entries))

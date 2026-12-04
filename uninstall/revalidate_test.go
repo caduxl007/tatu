@@ -7,23 +7,23 @@ import (
 	"testing"
 )
 
-// O app pode ter sido aberto entre o plano e a confirmação (o picker
-// interativo e o prompt SIM levam segundos ou minutos). Execute re-checa
-// o estado de execução no limite da ação — o plano é foto antiga.
+// The app may have been opened between the plan and the confirmation (the
+// interactive picker and the YES prompt take seconds or minutes). Execute
+// rechecks the running state at the action boundary — the plan is a stale snapshot.
 func TestExecuteRefusesAppStartedAfterPlan(t *testing.T) {
 	home := newHome(t)
-	// "Finder" está sempre rodando no macOS: simula o app aberto depois.
+	// "Finder" is always running on macOS: simulates the app opened later.
 	appDir := fakeApp(t, home, "Finder", "io.cadu.fake-finder", "Finder")
 	plan, err := PlanUninstall("io.cadu.fake-finder", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// plano stale: no momento do plano o app NÃO rodava
+	// stale plan: at plan time the app was NOT running
 	plan.Refusal = ""
 	plan.App.Running = false
 
 	if _, err := Execute(plan, false, nil); err == nil {
-		t.Fatal("Execute deveria recusar app em execução no momento da ação")
+		t.Fatal("Execute should refuse an app that is running at action time")
 	}
 	assertExists(t, appDir)
 }
@@ -36,18 +36,18 @@ func withFakeSystemApps(t *testing.T, home string) {
 	t.Cleanup(func() { SystemAppsRoots = orig })
 }
 
-// Orphan é público (lib): ExecuteOrphans revalida com o MESMO predicado do
-// FindOrphans, e só move filho direto de uma raiz de órfãos.
+// Orphan is public (library): ExecuteOrphans revalidates with the SAME predicate as
+// FindOrphans, and only moves a direct child of an orphan root.
 func TestExecuteOrphansRefusesHandCrafted(t *testing.T) {
 	home := newHome(t)
 	withFakeSystemApps(t, home)
 	docs := filepath.Join(home, "Documents")
-	seedFile(t, filepath.Join(docs, "tese.docx"), 10)
+	seedFile(t, filepath.Join(docs, "thesis.docx"), 10)
 	apple := filepath.Join(home, "Library", "Caches", "com.apple.never")
 	seedFile(t, filepath.Join(apple, "x"), 10)
-	nested := filepath.Join(home, "Library", "Caches", "io.fantasma.app", "sub.dir.x")
+	nested := filepath.Join(home, "Library", "Caches", "io.ghost.app", "sub.dir.x")
 	seedFile(t, filepath.Join(nested, "x"), 10)
-	helper := filepath.Join(home, "Library", "Caches", "io.fantasma.app.ShipIt")
+	helper := filepath.Join(home, "Library", "Caches", "io.ghost.app.ShipIt")
 	seedFile(t, filepath.Join(helper, "x"), 10)
 
 	for _, p := range []string{
@@ -60,7 +60,7 @@ func TestExecuteOrphansRefusesHandCrafted(t *testing.T) {
 	} {
 		total, errs := ExecuteOrphans([]Orphan{{Path: p, Kind: "cache", Size: 10}}, false, nil)
 		if len(errs) != 1 || total != 0 {
-			t.Fatalf("órfão forjado %q deveria ser recusado: total=%d errs=%v", p, total, errs)
+			t.Fatalf("forged orphan %q should be refused: total=%d errs=%v", p, total, errs)
 		}
 	}
 	assertExists(t, docs)
@@ -69,31 +69,31 @@ func TestExecuteOrphansRefusesHandCrafted(t *testing.T) {
 	assertExists(t, helper)
 }
 
-// Órfão que voltou a ter dono (app reinstalado entre o preview e a ação)
-// fica — inclusive no dry-run, que tem que prever exatamente a ação.
+// An orphan that has an owner again (app reinstalled between the preview and the action)
+// stays — including in dry-run, which must predict the action exactly.
 func TestExecuteOrphansSkipsReinstalledApp(t *testing.T) {
 	home := newHome(t)
 	withFakeSystemApps(t, home)
-	ghost := filepath.Join(home, "Library", "Caches", "io.fantasma.app")
+	ghost := filepath.Join(home, "Library", "Caches", "io.ghost.app")
 	seedFile(t, filepath.Join(ghost, "x"), 100)
 	orphans := FindOrphans()
 	if len(orphans) != 1 {
 		t.Fatalf("orphans = %+v, want 1", orphans)
 	}
 
-	fakeApp(t, home, "Fantasma", "io.fantasma.app", "Fantasma") // reinstalado
+	fakeApp(t, home, "Fantasma", "io.ghost.app", "Fantasma") // reinstalled
 
 	for _, dry := range []bool{true, false} {
 		total, errs := ExecuteOrphans(orphans, dry, nil)
 		if total != 0 || len(errs) != 1 {
-			t.Fatalf("dry=%v: órfão reinstalado deveria ficar: total=%d errs=%v", dry, total, errs)
+			t.Fatalf("dry=%v: reinstalled orphan should stay: total=%d errs=%v", dry, total, errs)
 		}
 	}
 	assertExists(t, ghost)
 }
 
-// Leftovers derivam de BundleID/Name do plano: um plano com o bundle de
-// um app e o ID de OUTRO levaria os dados do outro.
+// Leftovers derive from the plan's BundleID/Name: a plan with one app's
+// bundle and ANOTHER app's ID would take the other's data.
 func TestExecuteRefusesPlanNotMatchingBundle(t *testing.T) {
 	home := newHome(t)
 	appDir := fakeApp(t, home, "Good", "io.cadu.good", "Good")
@@ -106,7 +106,7 @@ func TestExecuteRefusesPlanNotMatchingBundle(t *testing.T) {
 	plan.App.BundleID = "io.cadu.victim"
 	plan.Leftovers = []Leftover{{Path: victim, Kind: LeftoverCache, Evidence: "bundle-id"}}
 	if _, err := Execute(plan, false, nil); err == nil {
-		t.Fatal("plano com bundle ID trocado deveria ser recusado")
+		t.Fatal("plan with a swapped bundle ID should be refused")
 	}
 	assertExists(t, appDir)
 	assertExists(t, victim)
@@ -119,9 +119,9 @@ func withProcesses(t *testing.T, paths []string, err error) {
 	t.Cleanup(func() { ProcessPaths = orig })
 }
 
-// Detecção de app aberto falhava ABERTA: helper/login item rodando de
-// dentro do bundle não contava, plist sem CFBundleExecutable pulava a
-// checagem, e `ps` falhando = "nada rodando".
+// Running-app detection failed OPEN: a helper/login item running from
+// inside the bundle didn't count, a plist without CFBundleExecutable skipped
+// the check, and `ps` failing = "nothing running".
 func TestRunningDetectionFailsClosed(t *testing.T) {
 	home := newHome(t)
 	app := fakeApp(t, home, "Tool", "io.cadu.tool", "Tool")
@@ -134,9 +134,9 @@ func TestRunningDetectionFailsClosed(t *testing.T) {
 		procs    []string
 		err      error
 	}{
-		{"helper dentro do bundle", "io.cadu.tool", []string{"/sbin/launchd", helper}, nil},
-		{"sem CFBundleExecutable, processo do bundle", "io.cadu.bare", []string{filepath.Join(noExec, "Contents", "MacOS", "Bare")}, nil},
-		{"ps falhou", "io.cadu.tool", nil, errors.New("ps indisponível")},
+		{"helper inside the bundle", "io.cadu.tool", []string{"/sbin/launchd", helper}, nil},
+		{"no CFBundleExecutable, bundle process", "io.cadu.bare", []string{filepath.Join(noExec, "Contents", "MacOS", "Bare")}, nil},
+		{"ps failed", "io.cadu.tool", nil, errors.New("ps unavailable")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,23 +146,23 @@ func TestRunningDetectionFailsClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			if plan.Refusal == "" {
-				t.Fatal("deveria recusar: app em execução ou não verificável")
+				t.Fatal("should refuse: app running or not verifiable")
 			}
-			plan.Refusal = "" // plano velho/forjado: o limite da ação também checa
+			plan.Refusal = "" // old/forged plan: the action boundary checks too
 			if _, err := Execute(plan, false, nil); err == nil {
-				t.Fatal("Execute deveria recusar")
+				t.Fatal("Execute should refuse")
 			}
 			assertExists(t, plan.App.Path)
 		})
 	}
 	withProcesses(t, []string{"/sbin/launchd"}, nil)
 	if plan, _ := PlanUninstall("io.cadu.tool", false); plan.Refusal != "" {
-		t.Fatalf("nada do bundle rodando: não deveria recusar (%s)", plan.Refusal)
+		t.Fatalf("nothing from the bundle running: should not refuse (%s)", plan.Refusal)
 	}
 }
 
-// ADR-013 promete o sibling guard em TODO --with-data; o caminho de um app
-// só (--bundle) não tinha.
+// ADR-013 promises the sibling guard on EVERY --with-data; the single-app
+// path (--bundle) didn't have it.
 func TestSingleUninstallHasSiblingGuard(t *testing.T) {
 	home := newHome(t)
 	withProcesses(t, nil, nil)
@@ -177,6 +177,6 @@ func TestSingleUninstallHasSiblingGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plan.WithData {
-		t.Fatal("outra cópia instalada: dados pessoais têm que ficar")
+		t.Fatal("another copy installed: personal data must stay")
 	}
 }

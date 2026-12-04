@@ -1,5 +1,5 @@
-// Package clean define alvos de limpeza conhecidos como seguros e
-// executa a limpeza através do funil seguro do package core.
+// Package clean defines cleanup targets known to be safe and performs the
+// cleanup through the safe funnel of the core package.
 package clean
 
 import (
@@ -15,12 +15,12 @@ import (
 	"github.com/caduxl007/tatu/scan"
 )
 
-// ErrWhitelistUnreadable é a sentinela de whitelist existente mas
-// ilegível/malformada: a limpeza aborta (fail-closed). Consumidores da
-// lib podem tratar com errors.Is.
+// ErrWhitelistUnreadable is the sentinel for a whitelist that exists but is
+// unreadable/malformed: cleanup aborts (fail-closed). Lib consumers can
+// handle it with errors.Is.
 var ErrWhitelistUnreadable = errors.New("whitelist unreadable")
 
-// Kind agrupa alvos por categoria (para UI agrupar).
+// Kind groups targets by category (so the UI can group them).
 type Kind string
 
 const (
@@ -31,23 +31,23 @@ const (
 	KindBrowser   Kind = "browser"
 )
 
-// Target é uma unidade de limpeza. Remove apaga o conteúdo do diretório,
-// mantendo o próprio diretório (comportamento padrão de cache).
+// Target is a unit of cleanup. Remove deletes the directory's contents,
+// keeping the directory itself (default cache behavior).
 type Target struct {
 	ID    string `json:"id"`
 	Kind  Kind   `json:"kind"`
 	Label string `json:"label"`
-	Path  string `json:"path"` // pode usar ~
-	// Trash: se true, roteia para a Lixeira em vez de apagar permanentemente.
+	Path  string `json:"path"` // may use ~
+	// Trash: if true, routes to the Trash instead of deleting permanently.
 	Trash bool `json:"trash"`
 }
 
-// DefaultTargets retorna a lista de alvos seguros. Cada um é rebuildável
-// (cache/gerado) ou vai para a Lixeira; nenhum é dado autoral do usuário.
-// Dados de usuário que PARECEM cache são recusados por design — ex.:
-// ~/.ollama/models são modelos que o usuário baixou de propósito.
-// Priorização por uso real medido (ADR-009): Yarn, pnpm, Playwright,
-// Xcode DerivedData são os maiores vencedores de espaço em máquinas dev.
+// DefaultTargets returns the list of safe targets. Each one is rebuildable
+// (cache/generated) or goes to the Trash; none is user-authored data.
+// User data that LOOKS like cache is refused by design — e.g.
+// ~/.ollama/models are models the user downloaded on purpose.
+// Prioritized by measured real-world usage (ADR-009): Yarn, pnpm, Playwright,
+// Xcode DerivedData are the biggest space winners on dev machines.
 func DefaultTargets() []Target {
 	return []Target{
 		{ID: "user-cache", Kind: KindUserCache, Label: "User app cache", Path: "~/Library/Caches"},
@@ -64,37 +64,37 @@ func DefaultTargets() []Target {
 	}
 }
 
-// PlanItem é um alvo medido, pronto para revisão (o que o --dry-run mostra).
+// PlanItem is a measured target, ready for review (what --dry-run shows).
 type PlanItem struct {
 	Target      Target    `json:"target"`
 	Size        int64     `json:"size"`
 	Files       int64     `json:"files"`
-	ModTime     time.Time `json:"mod_time,omitempty"` // atividade mais recente do que entra
+	ModTime     time.Time `json:"mod_time,omitempty"` // most recent activity of what goes in
 	Error       string    `json:"error,omitempty"`
 	Whitelisted bool      `json:"whitelisted,omitempty"`
 }
 
-// Plan mede todos os alvos e retorna o plano revisável.
-// Fail-closed: carrega a whitelist do usuário aqui dentro — se ela existe
-// mas está ilegível, Plan falha e nenhuma limpeza acontece, por CLI ou app.
+// Plan measures all targets and returns the reviewable plan.
+// Fail-closed: it loads the user's whitelist in here — if it exists but is
+// unreadable, Plan fails and no cleanup happens, via CLI or app.
 func Plan(targets []Target) ([]PlanItem, error) {
 	return PlanWithOpts(context.Background(), targets, Options{})
 }
 
-// Options parametriza plano e execução. OlderThan > 0 filtra por
-// atividade: dentro de um target, só entra o que está idle há mais de
-// OlderThan (mtime mais recente do subtree). Probe e AÇÃO usam o mesmo
-// predicado — o que foi previsto é exatamente o que é apagado.
-// WhitelistPath e HomeDir permitem embutir a lib sem depender do
-// ambiente do processo hospedeiro.
+// Options parameterizes plan and execution. OlderThan > 0 filters by
+// activity: within a target, only what has been idle for more than
+// OlderThan is included (most recent mtime of the subtree). Probe and
+// ACTION use the same predicate — what was previewed is exactly what is
+// deleted. WhitelistPath and HomeDir allow embedding the lib without
+// depending on the host process environment.
 type Options struct {
 	OlderThan time.Duration
-	// OnProgress(label string, e scan.Entry): running total por target.
+	// OnProgress(label string, e scan.Entry): running total per target.
 	OnProgress func(label string, e scan.Entry)
-	// WhitelistPath injeta o arquivo de whitelist (vazio = default do
-	// usuário em ~/.config/tatu/whitelist).
+	// WhitelistPath injects the whitelist file (empty = the user default
+	// at ~/.config/tatu/whitelist).
 	WhitelistPath string
-	// HomeDir injeta o HOME para resolução de ~ (vazio = ambiente).
+	// HomeDir injects HOME for resolving ~ (empty = environment).
 	HomeDir string
 }
 
@@ -106,7 +106,7 @@ func (o Options) home() string {
 	return home
 }
 
-// whitelistPath: injetado, ou ~/.config/tatu/whitelist do home efetivo.
+// whitelistPath: injected, or ~/.config/tatu/whitelist of the effective home.
 func (o Options) whitelistPath() string {
 	if o.WhitelistPath != "" {
 		return o.WhitelistPath
@@ -121,10 +121,10 @@ func (o Options) expand(p string) string {
 	return expandHome(o.home(), p)
 }
 
-// PlanWithOpts é Plan com Options.
+// PlanWithOpts is Plan with Options.
 func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanItem, error) {
-	// Sem home confiável não há whitelist localizável nem raiz válida:
-	// a limpeza inteira para (fail-closed), em vez de "whitelist vazia".
+	// Without a trustworthy home there is no locatable whitelist nor valid
+	// root: the whole cleanup stops (fail-closed), instead of an "empty whitelist".
 	if _, err := core.SafeHome(opts.HomeDir); err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 			continue
 		}
 		if targetRootIsSymlink(opts.home(), t.Path) {
-			item.Error = "refused: a pasta do alvo é um symlink (prévia e ação mediriam coisas diferentes)"
+			item.Error = "refused: the target folder is a symlink (preview and action would measure different things)"
 			items = append(items, item)
 			continue
 		}
@@ -157,8 +157,8 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 		root := opts.expand(t.Path)
 		var e scan.Entry
 		if opts.OlderThan > 0 {
-			// Com idade, mede SÓ os filhos elegíveis (um walk) — o walk
-			// completo do pai + refiltro era 2x o mesmo I/O.
+			// With an age filter, measure ONLY the eligible children (one walk) — the
+			// full walk of the parent + refilter was 2x the same I/O.
 			e = measureEligibleChildren(root, claims[t.ID], opts.OlderThan, opts.home(), func(running scan.Entry) {
 				if opts.OnProgress != nil {
 					opts.OnProgress(t.Label, running)
@@ -179,16 +179,16 @@ func PlanWithOpts(ctx context.Context, targets []Target, opts Options) ([]PlanIt
 	return items, nil
 }
 
-// targetRootIsSymlink: o WalkDir do plano não segue a raiz, o ReadDir da
-// execução segue — com raiz symlink, prévia ≠ ação. Recusa nos dois lados.
+// targetRootIsSymlink: the plan's WalkDir does not follow the root, the
+// execution's ReadDir does — with a symlink root, preview ≠ action. Refuse on both sides.
 func targetRootIsSymlink(home, p string) bool {
 	fi, err := os.Lstat(expandHome(home, p))
 	return err == nil && fi.Mode()&os.ModeSymlink != 0
 }
 
-// measureEligibleChildren mede apenas os filhos diretos idle há mais de
-// olderThan (um walk só). Arquivos na raiz do target contam pelo próprio
-// mtime. onProgress recebe o acumulado por filho medido.
+// measureEligibleChildren measures only the direct children idle for more
+// than olderThan (a single walk). Files at the target root count by their
+// own mtime. onProgress receives the running total per measured child.
 func measureEligibleChildren(root string, claims []string, olderThan time.Duration, home string, onProgress func(scan.Entry)) scan.Entry {
 	cutoff := time.Now().Add(-olderThan)
 	skip := make(map[string]struct{}, len(claims))
@@ -207,8 +207,8 @@ func measureEligibleChildren(root string, claims []string, olderThan time.Durati
 		}
 		ce := scan.Dir(child)
 		if de.IsDir() {
-			if ce.Partial || !ce.ModTime.Before(cutoff) { // mesmo predicado da execução
-				continue // ativo demais: fica
+			if ce.Partial || !ce.ModTime.Before(cutoff) { // same predicate as execution
+				continue // too active: stays
 			}
 		} else {
 			if info, ierr := de.Info(); ierr == nil && !info.ModTime().Before(cutoff) {
@@ -227,9 +227,9 @@ func measureEligibleChildren(root string, claims []string, olderThan time.Durati
 	return out
 }
 
-// childEligible é o predicado COMPARTILHADO por preview e deleção:
-// mesma regra nos dois lados da fronteira (probe e ação usam o mesmo
-// padrão).
+// childEligible is the predicate SHARED by preview and deletion: the same
+// rule on both sides of the boundary (probe and action use the same
+// pattern).
 func childEligible(root, child string, olderThan time.Duration) bool {
 	if olderThan <= 0 {
 		return true
@@ -237,23 +237,23 @@ func childEligible(root, child string, olderThan time.Duration) bool {
 	cutoff := time.Now().Add(-olderThan)
 	info, err := os.Stat(child)
 	if err != nil {
-		return false // não consegue verificar: não deleta
+		return false // cannot verify: does not delete
 	}
 	if !info.IsDir() {
 		return info.ModTime().Before(cutoff)
 	}
 	e := scan.Dir(child)
-	return !e.Partial && e.ModTime.Before(cutoff) // parcial: idade não verificável
+	return !e.Partial && e.ModTime.Before(cutoff) // partial: age cannot be verified
 }
 
-// nestedTargets indexa, para cada target, os FILHOS DIRETOS dele que contêm
-// outro target (home injetável para embutidores). Quem é específico
-// "reivindica" o subtree: o target amplo não mede nem limpa o que já tem
-// dono — sem isso, ~/Library/Caches contaria (e limparia) Yarn/Google/Arc
-// duas vezes. A reivindicação sobe até o filho direto: com um target em
-// Caches/Google/Chrome, o amplo pula Google/ inteiro (plano e execução
-// comparam filhos diretos; o caminho profundo deixava Google/ ser apagado
-// com o Chrome dentro).
+// nestedTargets indexes, for each target, its DIRECT CHILDREN that contain
+// another target (home injectable for embedders). The specific one
+// "claims" the subtree: the broad target neither measures nor cleans what
+// already has an owner — without this, ~/Library/Caches would count (and
+// clean) Yarn/Google/Arc twice. The claim climbs up to the direct child:
+// with a target at Caches/Google/Chrome, the broad one skips all of
+// Google/ (plan and execution compare direct children; the deep path let
+// Google/ be deleted with Chrome inside).
 func nestedTargets(targets []Target, home string) map[string][]string {
 	claims := make(map[string][]string)
 	add := func(id, abs, inner string) {
@@ -272,8 +272,8 @@ func nestedTargets(targets []Target, home string) map[string][]string {
 	logDir := core.OpLogDir(home)
 	for _, t := range targets {
 		abs := expandHome(home, t.Path)
-		// o diretório do operations.log é "reivindicado" pelo próprio tatu:
-		// ~/Library/Logs nunca o mede nem o limpa (ADR-027)
+		// the operations.log directory is "claimed" by tatu itself:
+		// ~/Library/Logs never measures nor cleans it (ADR-027)
 		add(t.ID, abs, logDir)
 		for _, other := range targets {
 			if other.ID != t.ID {
@@ -284,15 +284,15 @@ func nestedTargets(targets []Target, home string) map[string][]string {
 	return claims
 }
 
-// Execute executa um plano. Toda deleção passa pelo core (oplog incluso).
-// Retorna bytes liberados por item e o total.
+// Execute runs a plan. Every deletion goes through core (oplog included).
+// Returns bytes freed per item and the total.
 func Execute(items []PlanItem, dryRun bool, log *core.OpLog) (int64, map[string]int64) {
 	return ExecuteWithOpts(context.Background(), items, dryRun, log, Options{})
 }
 
-// ExecuteWithOpts é Execute com Options; a idade é RE-checada no limite
-// da deleção (childEligible): o que envelheceu/ativou entre preview e
-// execução é tratado pelo predicado, não pelo preview stale.
+// ExecuteWithOpts is Execute with Options; age is RE-checked at the
+// deletion boundary (childEligible): whatever aged/became active between
+// preview and execution is handled by the predicate, not by the stale preview.
 func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *core.OpLog, opts Options) (int64, map[string]int64) {
 	targets := make([]Target, len(items))
 	for i, it := range items {
@@ -304,9 +304,9 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 	freed := map[string]int64{}
 	var total int64
 
-	// A whitelist é RELIDA no limite da ação (ADR-008/014): PlanItem é
-	// público, e uma entrada pode ter sido adicionada entre a prévia e o
-	// SIM. Ilegível agora = nada é apagado.
+	// The whitelist is RE-READ at the action boundary (ADR-008/014): PlanItem
+	// is public, and an entry may have been added between the preview and the
+	// YES. Unreadable now = nothing is deleted.
 	wl, wlErr := loadWhitelistAt(opts.whitelistPath(), home)
 	if wlErr != nil && !dryRun {
 		for _, it := range items {
@@ -333,14 +333,14 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 		if err := ctx.Err(); err != nil {
 			return total, freed
 		}
-		// Revalidação no limite da ação: PlanItem é público e pode ser
-		// montado à mão; o funil decide, não o preview (ADR-014).
+		// Revalidation at the action boundary: PlanItem is public and may be
+		// hand-built; the funnel decides, not the preview (ADR-014).
 		if targetRootIsSymlink(home, it.Target.Path) {
-			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidação: pasta do alvo é um symlink")
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidation: target folder is a symlink")
 			continue
 		}
 		if verr := core.ValidateCleanPathIn(home, it.Target.Path); verr != nil {
-			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidação: "+verr.Error())
+			logAppendIn(log, home, it.Target, 0, core.ModeSkipped, "refused: revalidation: "+verr.Error())
 			continue
 		}
 		n, err := cleanTarget(it.Target, claims[it.Target.ID], opts.OlderThan, home, log)
@@ -359,11 +359,11 @@ func ExecuteWithOpts(ctx context.Context, items []PlanItem, dryRun bool, log *co
 	return total, freed
 }
 
-// cleanTarget apaga (ou manda para a Lixeira, com Trash) o conteúdo
-// elegível, preservando o diretório, os subtrees reivindicados e (com
-// OlderThan) os filhos ativos demais. Os dois modos usam o MESMO laço e
-// o mesmo predicado do plano: Trash não move a raiz inteira (levaria
-// subtrees de outros targets e ignoraria a idade por filho).
+// cleanTarget deletes (or sends to the Trash, with Trash) the eligible
+// content, preserving the directory, the claimed subtrees and (with
+// OlderThan) the children that are too active. Both modes use the SAME
+// loop and the same predicate as the plan: Trash does not move the whole
+// root (it would take other targets' subtrees and ignore per-child age).
 func cleanTarget(t Target, claims []string, olderThan time.Duration, home string, log *core.OpLog) (int64, error) {
 	root := expandHome(home, t.Path)
 	whole := scan.DirWithSkips(root, claims)
@@ -388,10 +388,10 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 			continue
 		}
 		ce := scan.Dir(child)
-		// Funil único: RemoveAll/Lixeira só existem dentro de core,
-		// validados contra a allowlist no momento da ação (ADR-014).
-		// Filho recusado (symlink para fora, permissão) é registrado e o
-		// laço SEGUE: parar aqui escondia o que já tinha sido apagado.
+		// Single funnel: RemoveAll/Trash exist only inside core, validated
+		// against the allowlist at the moment of action (ADR-014).
+		// A refused child (symlink outside, permission) is logged and the
+		// loop CONTINUES: stopping here hid what had already been deleted.
 		var err error
 		if t.Trash {
 			_, err = core.TrashCleanPathIn(home, child)
@@ -410,8 +410,8 @@ func cleanTarget(t Target, claims []string, olderThan time.Duration, home string
 	return freed, nil
 }
 
-// logAppendIn registra contra o home efetivo (o injetado ou o do
-// processo). Com home "" o ~ virava "/Library/…" no oplog.
+// logAppendIn logs against the effective home (the injected one or the
+// process's). With home "" the ~ became "/Library/…" in the oplog.
 func logAppendIn(log *core.OpLog, home string, t Target, n int64, mode core.OpMode, reason string) {
 	if log == nil {
 		return
@@ -434,7 +434,7 @@ func actionFor(m core.OpMode) string {
 	}
 }
 
-// expandHome resolve ~ contra o home dado (injeção p/ lib).
+// expandHome resolves ~ against the given home (injection for the lib).
 func expandHome(home, p string) string {
 	if len(p) > 1 && p[0] == '~' {
 		return filepath.Join(home, p[1:])

@@ -6,15 +6,15 @@ import (
 	"testing"
 )
 
-// Bundle ID e nome do app vêm de dados do próprio app (Info.plist e nome
-// do arquivo .app). Viraram caminho sem validação: um CFBundleIdentifier
-// "../../Documents" fazia `uninstall --with-data` mandar ~/Documents
-// inteiro para a Lixeira (ADR-015).
+// The bundle ID and app name come from the app's own data (Info.plist and
+// the .app file name). They became a path without validation: a
+// CFBundleIdentifier "../../Documents" made `uninstall --with-data` send the
+// whole ~/Documents to the Trash (ADR-015).
 
 func assertExists(t *testing.T, p string) {
 	t.Helper()
 	if _, err := os.Stat(p); err != nil {
-		t.Fatalf("%s deveria continuar no lugar: %v", p, err)
+		t.Fatalf("%s should still be in place: %v", p, err)
 	}
 }
 
@@ -24,7 +24,7 @@ func TestPlanRefusesTraversalBundleID(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			appDir := fakeApp(t, home, "Evil", id, "Evil")
 			defer os.RemoveAll(appDir)
-			doc := filepath.Join(home, "Documents", "tese.docx")
+			doc := filepath.Join(home, "Documents", "thesis.docx")
 			seedFile(t, doc, 10)
 
 			plan, err := PlanUninstall(id, true)
@@ -32,10 +32,10 @@ func TestPlanRefusesTraversalBundleID(t *testing.T) {
 				t.Fatal(err)
 			}
 			if plan.Refusal == "" {
-				t.Fatalf("bundle ID %q deveria ser recusado; leftovers=%+v", id, plan.Leftovers)
+				t.Fatalf("bundle ID %q should be refused; leftovers=%+v", id, plan.Leftovers)
 			}
 			if _, err := Execute(plan, false, nil); err == nil {
-				t.Fatal("Execute de plano recusado deveria falhar")
+				t.Fatal("Execute of a refused plan should fail")
 			}
 			assertExists(t, doc)
 			assertExists(t, appDir)
@@ -45,14 +45,14 @@ func TestPlanRefusesTraversalBundleID(t *testing.T) {
 
 func TestPlanRefusesUnsafeAppName(t *testing.T) {
 	home := newHome(t)
-	// "...app" → nome ".." (resolve para ~/Library); ".app" → nome vazio
-	// (resolve para Application Support/Caches/Logs inteiros).
+	// "...app" → name ".." (resolves to ~/Library); ".app" → empty name
+	// (resolves to the whole Application Support/Caches/Logs).
 	for _, name := range []string{"..", ""} {
 		t.Run("name="+name, func(t *testing.T) {
 			const id = "io.cadu.weird"
 			appDir := fakeApp(t, home, name, id, "Weird")
 			defer os.RemoveAll(appDir)
-			keep := filepath.Join(home, "Library", "Application Support", "Outro", "dados")
+			keep := filepath.Join(home, "Library", "Application Support", "Other", "data")
 			seedFile(t, keep, 10)
 
 			plan, err := PlanUninstall(id, true)
@@ -60,7 +60,7 @@ func TestPlanRefusesUnsafeAppName(t *testing.T) {
 				t.Fatal(err)
 			}
 			if plan.Refusal == "" {
-				t.Fatalf("nome de app %q deveria ser recusado; leftovers=%+v", name, plan.Leftovers)
+				t.Fatalf("app name %q should be refused; leftovers=%+v", name, plan.Leftovers)
 			}
 			Execute(plan, false, nil)
 			assertExists(t, keep)
@@ -69,12 +69,12 @@ func TestPlanRefusesUnsafeAppName(t *testing.T) {
 	}
 }
 
-// Plan é público (lib): o limite da ação revalida o formato do plano em
-// vez de confiar em quem o montou — e recusa ANTES de mover qualquer coisa.
+// Plan is public (library): the action boundary revalidates the plan's shape
+// instead of trusting whoever built it — and refuses BEFORE moving anything.
 func TestExecuteRefusesHandCraftedLeftover(t *testing.T) {
 	home := newHome(t)
 	appDir := fakeApp(t, home, "Good", "io.cadu.good", "Good")
-	doc := filepath.Join(home, "Documents", "tese.docx")
+	doc := filepath.Join(home, "Documents", "thesis.docx")
 	seedFile(t, doc, 10)
 	plan, err := PlanUninstall("io.cadu.good", true)
 	if err != nil {
@@ -88,7 +88,7 @@ func TestExecuteRefusesHandCraftedLeftover(t *testing.T) {
 	} {
 		plan.Leftovers = []Leftover{{Path: bad, Kind: LeftoverCache, Evidence: "bundle-id"}}
 		if _, err := Execute(plan, false, nil); err == nil {
-			t.Fatalf("leftover forjado %q deveria ser recusado", bad)
+			t.Fatalf("forged leftover %q should be refused", bad)
 		}
 		assertExists(t, doc)
 		assertExists(t, appDir)
@@ -98,19 +98,19 @@ func TestExecuteRefusesHandCraftedLeftover(t *testing.T) {
 func TestExecuteRefusesHandCraftedAppPath(t *testing.T) {
 	home := newHome(t)
 	docs := filepath.Join(home, "Documents")
-	seedFile(t, filepath.Join(docs, "tese.docx"), 10)
+	seedFile(t, filepath.Join(docs, "thesis.docx"), 10)
 	for _, p := range []string{docs, filepath.Join(home, "Applications", "..", "Documents")} {
 		plan := &Plan{App: App{Name: "X", BundleID: "io.cadu.x", Path: p}}
 		if _, err := Execute(plan, false, nil); err == nil {
-			t.Fatalf("app path forjado %q deveria ser recusado", p)
+			t.Fatalf("forged app path %q should be refused", p)
 		}
 		assertExists(t, docs)
 	}
 }
 
-// plutil ordena as chaves: CFBundleIdentifier de um dict ANINHADO
-// (NSExtension) vinha depois e vencia o do topo — o `--with-data` mirava
-// os dados de OUTRO app. Só o dict raiz conta.
+// plutil sorts keys: the CFBundleIdentifier of a NESTED dict
+// (NSExtension) came later and overrode the top-level one — `--with-data`
+// targeted ANOTHER app's data. Only the root dict counts.
 func TestReadInfoPlistOnlyTopLevelKeys(t *testing.T) {
 	home := newHome(t)
 	app := filepath.Join(home, "Applications", "Sly.app", "Contents")

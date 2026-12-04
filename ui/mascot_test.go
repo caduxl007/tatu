@@ -26,7 +26,7 @@ func stripANSI(s string) string {
 	return out.String()
 }
 
-// Grade precisa manter largura uniforme de 24 colunas e 9 linhas de half-block.
+// The grid must keep a uniform width of 24 columns and 9 half-block rows.
 func TestMascotLinesGeometry(t *testing.T) {
 	lines := MascotLines()
 	if len(lines) != 9 {
@@ -44,7 +44,7 @@ func TestMascotLinesGeometry(t *testing.T) {
 	}
 }
 
-// Em pipe/buffer não-TTY, Banner nunca vaza escapes ANSI (regra de pipes limpos).
+// On a non-TTY pipe/buffer, Banner never leaks ANSI escapes (clean-pipes rule).
 func TestBannerNonTTYIsPlainText(t *testing.T) {
 	var buf bytes.Buffer
 	Banner(&buf, "v0.2.0")
@@ -52,7 +52,7 @@ func TestBannerNonTTYIsPlainText(t *testing.T) {
 	if strings.Contains(got, "\033[") {
 		t.Fatalf("unexpected ANSI escape in non-TTY Banner: %q", got)
 	}
-	want := "tatu v0.2.0 — limpeza segura para macOS\n"
+	want := "tatu v0.2.0 — safe cleanup for macOS\n"
 	if got != want {
 		t.Fatalf("Banner non-TTY = %q, want %q", got, want)
 	}

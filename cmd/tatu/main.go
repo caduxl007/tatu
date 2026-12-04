@@ -1,5 +1,5 @@
-// Command tatu é o CLI que expõe a lib. O app de menu bar
-// consome este binário via JSON.
+// Command tatu is the CLI that exposes the library. The menu bar app
+// consumes this binary via JSON.
 package main
 
 import (
@@ -67,10 +67,10 @@ func main() {
 	}
 }
 
-// Version é atualizado no release (ldflags -X).
+// Version is set at release time (ldflags -X).
 var Version = "dev"
 
-// encodeThen escreve o JSON e só então reporta falha do oplog.
+// encodeThen writes the JSON and only then reports an oplog failure.
 func encodeThen(log *core.OpLog, v any) error {
 	if err := json.NewEncoder(os.Stdout).Encode(v); err != nil {
 		return err
@@ -78,32 +78,32 @@ func encodeThen(log *core.OpLog, v any) error {
 	return oplogErr(log)
 }
 
-// oplogErr: a operação aconteceu, mas o operations.log falhou — avisa com
-// erro (código de saída ≠ 0) em vez de seguir calado (regra 9).
+// oplogErr: the operation happened but operations.log failed — report it
+// as an error (non-zero exit code) instead of carrying on silently (rule 9).
 func oplogErr(log *core.OpLog) error {
 	if err := log.Err(); err != nil {
-		return fmt.Errorf("a operação foi executada, mas o operations.log falhou (histórico incompleto): %w", err)
+		return fmt.Errorf("the operation was executed, but operations.log failed (incomplete history): %w", err)
 	}
 	return nil
 }
 
-// noArgs recusa argumento solto. O pacote flag PARA no primeiro argumento
-// que não é flag: em `tatu purge --yes ~/code --dry-run` o --dry-run era
-// ignorado e a limpeza rodava de verdade.
+// noArgs refuses stray arguments. The flag package STOPS at the first
+// non-flag argument: in `tatu purge --yes ~/code --dry-run` the --dry-run was
+// ignored and the cleanup ran for real.
 func noArgs(fs *flag.FlagSet, cmd string) error {
 	if fs.NArg() == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s: argumento inesperado %q — flags vêm sem valores soltos (ex.: --older-than 30d), e tudo depois dele seria ignorado, inclusive --dry-run", cmd, fs.Arg(0))
+	return fmt.Errorf("%s: unexpected argument %q — flags take no stray values (e.g. --older-than 30d), and everything after it would be ignored, including --dry-run", cmd, fs.Arg(0))
 }
 
-// confirmReal é o portão de modo real (regra 1 / ADR-003) de TODO comando
-// destrutivo: --dry-run e --yes passam direto; sem TTY recusa; num TTY só
-// "SIM" exato confirma.
+// confirmReal is the real-mode gate (rule 1 / ADR-003) for EVERY destructive
+// command: --dry-run and --yes pass straight through; without a TTY it
+// refuses; on a TTY only an exact "SIM" confirms.
 //
-// preview imprime o que será afetado IMEDIATAMENTE antes do prompt (regra 1:
-// ninguém confirma às cegas); devolve true se houve prompt — quem chamou
-// não precisa listar de novo.
+// preview prints what will be affected IMMEDIATELY before the prompt (rule 1:
+// nobody confirms blind); it returns true if a prompt was shown — the caller
+// does not need to list again.
 func confirmReal(cmd, prompt string, dryRun, yes bool, preview func(io.Writer)) (bool, error) {
 	fi, err := os.Stdin.Stat()
 	tty := err == nil && fi.Mode()&os.ModeCharDevice != 0
@@ -121,19 +121,19 @@ func confirmGateWithPreview(in io.Reader, tty bool, out io.Writer, cmd, prompt s
 	return true, confirmGate(in, tty, out, cmd, prompt, dryRun, yes)
 }
 
-// confirmGate é confirmReal com entrada/saída injetadas. Lê a LINHA
-// inteira: fmt.Scanln lia só a primeira palavra e "SIM lixo" confirmava.
+// confirmGate is confirmReal with injected input/output. It reads the whole
+// LINE: fmt.Scanln read only the first word, so "SIM junk" used to confirm.
 func confirmGate(in io.Reader, tty bool, out io.Writer, cmd, prompt string, dryRun, yes bool) error {
 	if dryRun || yes {
 		return nil
 	}
 	if !tty {
-		return fmt.Errorf("%s: modo real exige --yes (ou --dry-run para preview). Revise o preview antes", cmd)
+		return fmt.Errorf("%s: real mode requires --yes (or --dry-run for a preview). Review the preview first", cmd)
 	}
-	fmt.Fprintf(out, "%s\nConfirmar? [digite SIM] ", prompt)
+	fmt.Fprintf(out, "%s\nConfirm? [type SIM] ", prompt)
 	line, _ := bufio.NewReader(in).ReadString('\n')
 	if strings.TrimSpace(line) != "SIM" {
-		return fmt.Errorf("%s: abortado pelo usuário", cmd)
+		return fmt.Errorf("%s: aborted by user", cmd)
 	}
 	return nil
 }
@@ -146,17 +146,17 @@ func usageTo(w io.Writer) {
 	ui.Banner(w, Version)
 	fmt.Fprint(w, `
 Usage:
-  tatu clean [--dry-run] [--yes] [--json]  Limpeza. Real exige --yes ou confirmação; SEMPRE revise o --dry-run antes
-  tatu scan <path> [--json]                Mede um diretório (deadline 30s)
-  tatu status [--json] [--watch [--interval 2s]]  Snapshot de saúde; --watch = stream NDJSON
-  tatu history [--json]                    Histórico de operações
-  tatu whitelist                           Mostra a whitelist e onde editá-la
-  tatu uninstall --list [--json]           Lista apps instalados
+  tatu clean [--dry-run] [--yes] [--json]  Cleanup. Real mode requires --yes or confirmation; ALWAYS review --dry-run first
+  tatu scan <path> [--json]                Measure a directory (30s deadline)
+  tatu status [--json] [--watch [--interval 2s]]  Health snapshot; --watch = NDJSON stream
+  tatu history [--json]                    Operation history
+  tatu whitelist                           Show the whitelist and where to edit it
+  tatu uninstall --list [--json]           List installed apps
   tatu uninstall --bundle <id> [--dry-run] [--with-data] [--yes] [--json]
-                                           Desinstala (bundle para a Lixeira;
-                                           dados pessoais só com --with-data)
+                                           Uninstall (bundle goes to the Trash;
+                                           personal data only with --with-data)
   tatu purge [--older-than 7d] [--dry-run] [--yes] [--json] [--roots]
-                                           Remove artifacts de projeto idle
+                                           Remove idle project artifacts
                                            (node_modules, target, dist…)
   tatu version
 `)
@@ -176,9 +176,9 @@ func humanSize(b int64) string {
 	}
 }
 
-// durationFlag é flag.Value que aceita as unidades da stdlib (ns…h) MAIS
-// "d" (dias) e "w" (semanas), que o time.ParseDuration não suporta — os
-// exemplos de --older-than 30d não podiam parsear de outra forma.
+// durationFlag is a flag.Value that accepts the stdlib units (ns…h) PLUS
+// "d" (days) and "w" (weeks), which time.ParseDuration does not support — the
+// --older-than 30d examples could not parse any other way.
 type durationFlag time.Duration
 
 func (d *durationFlag) String() string { return time.Duration(*d).String() }
@@ -194,23 +194,23 @@ func (d *durationFlag) Set(v string) error {
 	default:
 		parsed, err := time.ParseDuration(v)
 		if err != nil || parsed < 0 {
-			return fmt.Errorf("duração inválida %q (unidades: s, m, h, d, w — ex.: 30d)", v)
+			return fmt.Errorf("invalid duration %q (units: s, m, h, d, w — e.g. 30d)", v)
 		}
 		*d = durationFlag(parsed)
 		return nil
 	}
-	// multiplicar time.Duration×time.Duration é ns×ns e OVERFLOWA:
-	// parseamos a contagem inteira e multiplicamos uma vez só.
+	// multiplying time.Duration×time.Duration is ns×ns and OVERFLOWS:
+	// we parse the count as an integer and multiply just once.
 	count, err := strconv.Atoi(n)
 	if err != nil || count < 0 {
-		return fmt.Errorf("duração inválida %q (ex.: 30d, 2w)", v)
+		return fmt.Errorf("invalid duration %q (e.g. 30d, 2w)", v)
 	}
 	*d = durationFlag(time.Duration(count) * unit)
 	return nil
 }
 
-// printPurgeArtifacts lista por projeto (✓ elegível, ◎ fica e por quê) e
-// devolve o total elegível.
+// printPurgeArtifacts lists artifacts per project (✓ eligible, ◎ kept and
+// why) and returns the eligible total.
 func printPurgeArtifacts(w io.Writer, arts []purge.Artifact) int64 {
 	byProject := map[string][]purge.Artifact{}
 	var order []string
@@ -243,8 +243,8 @@ func printOrphans(w io.Writer, orphans []uninstall.Orphan, mark string) {
 	}
 }
 
-// printUninstallPlan: o bundle e, com --with-data, CADA leftover que vai
-// junto (o usuário confirma vendo o que sai, não só o nome do app).
+// printUninstallPlan: the bundle and, with --with-data, EACH leftover that
+// goes with it (the user confirms seeing what goes, not just the app name).
 func printUninstallPlan(w io.Writer, p *uninstall.Plan) {
 	if p.Refusal != "" {
 		fmt.Fprintf(w, "  ✗ %s — %s\n", ui.Safe(p.App.Name), ui.Safe(p.Refusal))
@@ -253,7 +253,7 @@ func printUninstallPlan(w io.Writer, p *uninstall.Plan) {
 	fmt.Fprintf(w, "  → %-28s %12s  %s\n", ui.Safe(p.App.Name), ui.HumanBytes(p.BundleBytes), ui.Safe(ui.TrimHome(p.App.Path)))
 	if !p.WithData {
 		if len(p.Leftovers) > 0 {
-			fmt.Fprintf(w, "    (%d leftovers ficam — use --with-data para incluí-los)\n", len(p.Leftovers))
+			fmt.Fprintf(w, "    (%d leftovers stay — use --with-data to include them)\n", len(p.Leftovers))
 		}
 		return
 	}
@@ -262,7 +262,7 @@ func printUninstallPlan(w io.Writer, p *uninstall.Plan) {
 	}
 }
 
-// printCleanPlan lista o plano por seção (o que entra, o que fica e por quê).
+// printCleanPlan lists the plan by section (what goes, what stays and why).
 func printCleanPlan(w io.Writer, plan []clean.PlanItem, olderThan time.Duration, mode string) {
 	if ui.IsTTY(w) {
 		fmt.Fprintf(w, "\033[1mClean — %s\033[0m\n", mode)
@@ -270,7 +270,7 @@ func printCleanPlan(w io.Writer, plan []clean.PlanItem, olderThan time.Duration,
 		fmt.Fprintf(w, "Clean — %s\n", mode)
 	}
 	if olderThan > 0 {
-		fmt.Fprintf(w, "%s(regra de idade: idle há mais de %s)%s\n", ui.Dim, durString(olderThan), ui.Reset)
+		fmt.Fprintf(w, "%s(age rule: idle for more than %s)%s\n", ui.Dim, durString(olderThan), ui.Reset)
 	}
 
 	sections := []struct {
@@ -320,10 +320,10 @@ func printCleanPlan(w io.Writer, plan []clean.PlanItem, olderThan time.Duration,
 	}
 }
 
-// minPurgeAge: abaixo disso o purge apagaria artifacts de projetos em uso.
+// minPurgeAge: below this, purge would delete artifacts of projects in use.
 const minPurgeAge = 24 * time.Hour
 
-// planTotal soma os bytes elegíveis (não recusados/whitelisted) do plano.
+// planTotal sums the eligible bytes (not refused/whitelisted) of the plan.
 func planTotal(plan []clean.PlanItem) int64 {
 	var t int64
 	for _, it := range plan {
@@ -336,11 +336,11 @@ func planTotal(plan []clean.PlanItem) int64 {
 
 func cmdClean(args []string) error {
 	fs := flag.NewFlagSet("clean", flag.ExitOnError)
-	dryRun := fs.Bool("dry-run", false, "apenas prevê, não deleta")
-	yes := fs.Bool("yes", false, "confirma a limpeza real (obrigatória sem --dry-run)")
+	dryRun := fs.Bool("dry-run", false, "preview only, do not delete")
+	yes := fs.Bool("yes", false, "confirm the real cleanup (required without --dry-run)")
 	var olderThan durationFlag
-	fs.Var(&olderThan, "older-than", "só limpa o que está idle há mais de DURAÇÃO (ex.: 30d, 2w); default = tudo")
-	asJSON := fs.Bool("json", false, "saída JSON estável")
+	fs.Var(&olderThan, "older-than", "only clean what has been idle for more than DURATION (e.g. 30d, 2w); default = everything")
+	asJSON := fs.Bool("json", false, "stable JSON output")
 	fs.Parse(args)
 	if err := noArgs(fs, "clean"); err != nil {
 		return err
@@ -348,30 +348,30 @@ func cmdClean(args []string) error {
 
 	targets := clean.DefaultTargets()
 
-	// Medição com feedback ao vivo (TTY): spinner + running totals.
-	sp := ui.NewSpinner(os.Stderr, "Carregando whitelist…")
+	// Measurement with live feedback (TTY): spinner + running totals.
+	sp := ui.NewSpinner(os.Stderr, "Loading whitelist…")
 	plan, err := clean.PlanWithOpts(context.Background(), targets, clean.Options{
 		OlderThan: time.Duration(olderThan),
 		OnProgress: func(label string, e scan.Entry) {
 			if *asJSON {
 				return
 			}
-			sp.Update("Medindo " + label + "…")
+			sp.Update("Measuring " + label + "…")
 			sp.Detail(fmt.Sprintf("%s · %s files", ui.HumanBytes(e.Size), humanCount(e.Files)))
 		},
 	})
 	sp.Stop()
 	if err != nil {
 		if !*asJSON {
-			sp.Fail("whitelist ilegível — limpeza abortada (fail-closed)")
+			sp.Fail("whitelist unreadable — cleanup aborted (fail-closed)")
 		}
-		return err // fail-closed: whitelist ilegível aborta aqui
+		return err // fail-closed: an unreadable whitelist aborts here
 	}
 
-	// Portão de confirmação DEPOIS do plano: o usuário confirma vendo o
-	// que será afetado (e a whitelist já validada — fail-closed primeiro).
-	previewed, err := confirmReal("clean", fmt.Sprintf("⚠  Isso vai DELETAR os itens acima (%s no total), sem passar pela Lixeira.", ui.HumanBytes(planTotal(plan))), *dryRun, *yes,
-		func(w io.Writer) { printCleanPlan(w, plan, time.Duration(olderThan), "VAI REMOVER") })
+	// Confirmation gate AFTER the plan: the user confirms seeing what will be
+	// affected (and with the whitelist already validated — fail-closed first).
+	previewed, err := confirmReal("clean", fmt.Sprintf("⚠  This will DELETE the items above (%s in total), bypassing the Trash.", ui.HumanBytes(planTotal(plan))), *dryRun, *yes,
+		func(w io.Writer) { printCleanPlan(w, plan, time.Duration(olderThan), "WILL REMOVE") })
 	if err != nil {
 		return err
 	}
@@ -411,11 +411,11 @@ func cmdClean(args []string) error {
 
 func cmdScan(args []string) error {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
-	asJSON := fs.Bool("json", false, "saída JSON estável")
-	budget := fs.Duration("budget", 30*time.Second, "deadline total do scan")
+	asJSON := fs.Bool("json", false, "stable JSON output")
+	budget := fs.Duration("budget", 30*time.Second, "total scan deadline")
 	fs.Parse(args)
 	if fs.NArg() < 1 {
-		return fmt.Errorf("scan: informe um caminho")
+		return fmt.Errorf("scan: provide a path")
 	}
 	root := fs.Arg(0)
 	res := scan.Tree(context.Background(), root, *budget)
@@ -438,9 +438,9 @@ func cmdScan(args []string) error {
 
 func cmdStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
-	asJSON := fs.Bool("json", false, "saída JSON estável")
-	watch := fs.Bool("watch", false, "stream NDJSON contínuo (para o app de menu bar)")
-	interval := fs.Duration("interval", 2*time.Second, "intervalo do watch (mínimo 250ms)")
+	asJSON := fs.Bool("json", false, "stable JSON output")
+	watch := fs.Bool("watch", false, "continuous NDJSON stream (for the menu bar app)")
+	interval := fs.Duration("interval", 2*time.Second, "watch interval (minimum 250ms)")
 	fs.Parse(args)
 	if err := noArgs(fs, "status"); err != nil {
 		return err
@@ -450,10 +450,10 @@ func cmdStatus(args []string) error {
 	defer cancel()
 
 	if *watch {
-		// Watch é sempre NDJSON (uma linha JSON por snapshot).
+		// Watch is always NDJSON (one JSON line per snapshot).
 		enc := json.NewEncoder(os.Stdout)
 		return status.Watch(ctx, *interval, func(s *status.Snapshot) {
-			enc.Encode(s) // stdout sem buffer: cada linha sai imediatamente
+			enc.Encode(s) // unbuffered stdout: each line is emitted immediately
 		})
 	}
 
@@ -479,13 +479,13 @@ func cmdStatus(args []string) error {
 
 func cmdUninstall(args []string) error {
 	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
-	list := fs.Bool("list", false, "lista apps instalados")
-	bundle := fs.String("bundle", "", "bundle ID do app a desinstalar")
-	withData := fs.Bool("with-data", false, "remove também dados pessoais (prefs, Application Support)")
-	leftovers := fs.Bool("leftovers", false, "limpa leftovers de apps JÁ desinstalados (órfãos)")
-	dryRun := fs.Bool("dry-run", false, "apenas prevê")
-	yes := fs.Bool("yes", false, "confirma execução real")
-	asJSON := fs.Bool("json", false, "saída JSON estável")
+	list := fs.Bool("list", false, "list installed apps")
+	bundle := fs.String("bundle", "", "bundle ID of the app to uninstall")
+	withData := fs.Bool("with-data", false, "also remove personal data (prefs, Application Support)")
+	leftovers := fs.Bool("leftovers", false, "clean leftovers of ALREADY uninstalled apps (orphans)")
+	dryRun := fs.Bool("dry-run", false, "preview only")
+	yes := fs.Bool("yes", false, "confirm real execution")
+	asJSON := fs.Bool("json", false, "stable JSON output")
 	fs.Parse(args)
 	if err := noArgs(fs, "uninstall"); err != nil {
 		return err
@@ -501,7 +501,7 @@ func cmdUninstall(args []string) error {
 			return json.NewEncoder(os.Stdout).Encode(apps)
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(w, "Apps instalados:")
+		fmt.Fprintln(w, "Installed apps:")
 		for _, a := range apps {
 			state := ""
 			if a.Running {
@@ -518,19 +518,19 @@ func cmdUninstall(args []string) error {
 	return runSingleUninstall(*bundle, *withData, *dryRun, *yes, *asJSON)
 }
 
-// runInteractiveUninstall é o fluxo do picker: seleciona apps → revisa →
-// confirma → executa em batch. Exige TTY (o Select recusa pipe).
+// runInteractiveUninstall is the picker flow: select apps → review →
+// confirm → execute as a batch. Requires a TTY (Select refuses a pipe).
 func runInteractiveUninstall(withData, dryRun, yes, asJSON bool) error {
 	apps := uninstall.ListApps()
 	if len(apps) == 0 {
-		fmt.Println("Nenhum app encontrado nas raízes:", strings.Join(uninstall.AppsRoots, ", "))
+		fmt.Println("No apps found in the roots:", strings.Join(uninstall.AppsRoots, ", "))
 		return nil
 	}
 	items := make([]ui.SelectItem, len(apps))
 	for i, a := range apps {
 		hint := ""
 		if a.Running {
-			hint = "rodando — feche antes"
+			hint = "running — quit it first"
 		}
 		items[i] = ui.SelectItem{
 			Label:    a.Name,
@@ -540,30 +540,30 @@ func runInteractiveUninstall(withData, dryRun, yes, asJSON bool) error {
 			Hint:     hint,
 		}
 	}
-	res, err := ui.Select(os.Stdout, "Uninstall — selecione os apps", items)
+	res, err := ui.Select(os.Stdout, "Uninstall — select apps", items)
 	if err != nil {
 		return err
 	}
 	if res.Aborted || len(res.Selected) == 0 {
-		fmt.Println("Nada selecionado.")
+		fmt.Println("Nothing selected.")
 		return nil
 	}
 	var ids []string
 	for _, i := range res.Selected {
 		ids = append(ids, apps[i].BundleID)
 	}
-	// reusa a listagem do picker: sem segundo scan entre enter e confirmação
+	// reuse the picker listing: no second scan between enter and confirmation
 	pm := uninstall.PlanMultiOfApps(apps, ids, withData)
 	return runBatch(pm, dryRun, yes, asJSON)
 }
 
-// runBatch revisa e executa um plano múltiplo.
+// runBatch reviews and executes a multi-app plan.
 func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 	var names []string
 	for _, p := range pm.Plans {
 		names = append(names, p.App.Name)
 	}
-	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %d app(s): %s — bundles e dados selecionados vão para a Lixeira.", len(names), ui.Safe(strings.Join(names, ", "))), dryRun, yes,
+	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Uninstall %d app(s): %s — bundles and selected data go to the Trash.", len(names), ui.Safe(strings.Join(names, ", "))), dryRun, yes,
 		func(w io.Writer) {
 			for _, p := range pm.Plans {
 				printUninstallPlan(w, p)
@@ -589,7 +589,7 @@ func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 		if execErr != nil {
 			note = execErr.Error()
 		} else if pm.SharedData[p.App.BundleID] {
-			note = "dados pessoais mantidos: outra cópia do app continua instalada"
+			note = "personal data kept: another copy of the app is still installed"
 		}
 		total += n
 		results = append(results, result{p.App.Name, n, note})
@@ -605,7 +605,7 @@ func runBatch(pm *uninstall.PlanMulti, dryRun, yes, asJSON bool) error {
 	}
 	mode := "PREVIEW (dry-run)"
 	if !dryRun {
-		mode = "EXECUTADO"
+		mode = "EXECUTED"
 	}
 	fmt.Printf("\033[1mUninstall — %s\033[0m\n", mode)
 	for _, r := range results {
@@ -633,21 +633,21 @@ func nilIfEmptyPlans(plans []*uninstall.Plan) []uninstall.Plan {
 	return out
 }
 
-// runOrphans detecta e limpa leftovers de apps já desinstalados.
+// runOrphans detects and cleans leftovers of already uninstalled apps.
 func runOrphans(dryRun, yes, asJSON bool) error {
-	sp := ui.NewSpinner(os.Stderr, "Procurando leftovers órfãos…")
+	sp := ui.NewSpinner(os.Stderr, "Looking for orphaned leftovers…")
 	orphans := uninstall.FindOrphans()
 	if !asJSON {
 		if len(orphans) == 0 {
-			sp.Success("nenhum leftover órfão encontrado")
+			sp.Success("no orphaned leftovers found")
 			return nil
 		}
-		sp.Success(fmt.Sprintf("%d leftovers órfãos", len(orphans)))
+		sp.Success(fmt.Sprintf("%d orphaned leftovers", len(orphans)))
 	} else {
 		sp.Stop()
 	}
 
-	previewed, err := confirmReal("uninstall --leftovers", fmt.Sprintf("⚠  Mover os %d leftovers acima para a Lixeira?", len(orphans)), dryRun, yes,
+	previewed, err := confirmReal("uninstall --leftovers", fmt.Sprintf("⚠  Move the %d leftovers above to the Trash?", len(orphans)), dryRun, yes,
 		func(w io.Writer) { printOrphans(w, orphans, "→") })
 	if err != nil {
 		return err
@@ -693,7 +693,7 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 	if err != nil {
 		return err
 	}
-	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Desinstalar %s (%s) — vai para a Lixeira.", ui.Safe(plan.App.Name), ui.Safe(plan.App.BundleID)), dryRun, yes,
+	if _, err := confirmReal("uninstall", fmt.Sprintf("⚠  Uninstall %s (%s) — goes to the Trash.", ui.Safe(plan.App.Name), ui.Safe(plan.App.BundleID)), dryRun, yes,
 		func(w io.Writer) { printUninstallPlan(w, plan) }); err != nil {
 		return err
 	}
@@ -719,14 +719,14 @@ func runSingleUninstall(bundle string, withData, dryRun, yes, asJSON bool) error
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	mode := "PREVIEW (dry-run)"
 	if !dryRun {
-		mode = "EXECUTADO"
+		mode = "EXECUTED"
 	}
 	fmt.Fprintf(w, "Uninstall %s — %s\n\n", ui.Safe(plan.App.Name), mode)
-	fmt.Fprintf(w, "  Bundle → Lixeira              %12s\t%s\n", humanSize(plan.BundleBytes), ui.Safe(plan.App.Path))
+	fmt.Fprintf(w, "  Bundle → Trash                %12s\t%s\n", humanSize(plan.BundleBytes), ui.Safe(plan.App.Path))
 	for _, lo := range plan.Leftovers {
-		action := "mantido (use --with-data)"
+		action := "kept (use --with-data)"
 		if withData {
-			action = "removido → Lixeira"
+			action = "removed → Trash"
 		}
 		fmt.Fprintf(w, "  %-28s %12s\t%s [%s]\n", string(lo.Kind), humanSize(lo.Size), ui.Safe(lo.Path), action)
 	}
@@ -770,19 +770,19 @@ func humanCount(n int64) string {
 
 func cmdPurge(args []string) error {
 	fs := flag.NewFlagSet("purge", flag.ExitOnError)
-	dryRun := fs.Bool("dry-run", false, "apenas prevê, não deleta")
-	yes := fs.Bool("yes", false, "confirma execução real")
+	dryRun := fs.Bool("dry-run", false, "preview only, do not delete")
+	yes := fs.Bool("yes", false, "confirm real execution")
 	var olderThan durationFlag = durationFlag(7 * 24 * time.Hour)
-	fs.Var(&olderThan, "older-than", "só purge o que está idle há mais de DURAÇÃO (default 7d; aceita 30d, 2w)")
-	asJSON := fs.Bool("json", false, "saída JSON estável")
-	roots := fs.Bool("roots", false, "mostra as raízes escaneadas e como configurar")
+	fs.Var(&olderThan, "older-than", "only purge what has been idle for more than DURATION (default 7d; accepts 30d, 2w)")
+	asJSON := fs.Bool("json", false, "stable JSON output")
+	roots := fs.Bool("roots", false, "show the scanned roots and how to configure them")
 	fs.Parse(args)
 	if err := noArgs(fs, "purge"); err != nil {
 		return err
 	}
-	// a idade é a proteção de projeto ATIVO: purge apaga para sempre
+	// age is the protection for ACTIVE projects: purge deletes permanently
 	if time.Duration(olderThan) < minPurgeAge {
-		return fmt.Errorf("purge: --older-than abaixo do mínimo de %s (%s desligaria a proteção de projetos em uso)", durString(minPurgeAge), durString(time.Duration(olderThan)))
+		return fmt.Errorf("purge: --older-than below the minimum of %s (%s would disable the protection of projects in use)", durString(minPurgeAge), durString(time.Duration(olderThan)))
 	}
 
 	if *roots {
@@ -794,16 +794,16 @@ func cmdPurge(args []string) error {
 		for _, r := range rs {
 			fmt.Printf("  %s\n", r)
 		}
-		fmt.Println("\nPresente e legível, o arquivo substitui as raízes default (um caminho por linha, # comentário).")
+		fmt.Println("\nWhen present and readable, the file replaces the default roots (one path per line, # for comments).")
 		return nil
 	}
 
-	sp := ui.NewSpinner(os.Stderr, "Descobrindo artifacts…")
+	sp := ui.NewSpinner(os.Stderr, "Discovering artifacts…")
 	arts, err := purge.Discover(context.Background(), time.Duration(olderThan), func(root string, found int) {
 		if *asJSON {
 			return
 		}
-		sp.Update("Escaneando " + ui.TrimHome(root))
+		sp.Update("Scanning " + ui.TrimHome(root))
 		sp.Detail(fmt.Sprintf("%d artifacts", found))
 	})
 	sp.Stop()
@@ -811,11 +811,11 @@ func cmdPurge(args []string) error {
 		if !*asJSON {
 			switch {
 			case errors.Is(err, purge.ErrUnsafeRoot):
-				sp.Fail("raiz de purge insegura — purge abortado (fail-closed); veja `tatu purge --roots`")
+				sp.Fail("unsafe purge root — purge aborted (fail-closed); see `tatu purge --roots`")
 			case errors.Is(err, purge.ErrRootsUnreadable):
-				sp.Fail("roots ilegíveis — purge abortado (fail-closed)")
+				sp.Fail("roots unreadable — purge aborted (fail-closed)")
 			default:
-				sp.Fail("purge abortado")
+				sp.Fail("purge aborted")
 			}
 		}
 		return err
@@ -827,7 +827,7 @@ func cmdPurge(args []string) error {
 			eligibleBytes += a.Size
 		}
 	}
-	previewed, err := confirmReal("purge", fmt.Sprintf("⚠  Isso vai DELETAR PERMANENTEMENTE os artifacts ✓ acima (%s, idle > %s).", ui.HumanBytes(eligibleBytes), durString(time.Duration(olderThan))), *dryRun, *yes,
+	previewed, err := confirmReal("purge", fmt.Sprintf("⚠  This will PERMANENTLY DELETE the ✓ artifacts above (%s, idle > %s).", ui.HumanBytes(eligibleBytes), durString(time.Duration(olderThan))), *dryRun, *yes,
 		func(w io.Writer) { printPurgeArtifacts(w, arts) })
 	if err != nil {
 		return err
@@ -859,11 +859,11 @@ func cmdPurge(args []string) error {
 
 	mode := "PREVIEW (dry-run)"
 	if !*dryRun {
-		mode = "EXECUTADO"
+		mode = "EXECUTED"
 	}
 	fmt.Printf("\033[1mPurge — %s\033[0m %s(idle > %s)%s\n", mode, ui.Dim, durString(time.Duration(olderThan)), ui.Reset)
 	if len(arts) == 0 {
-		fmt.Printf("  · nenhum artifact encontrado nas raízes configuradas\n")
+		fmt.Printf("  · no artifacts found in the configured roots\n")
 		return nil
 	}
 
@@ -886,8 +886,8 @@ func cmdPurge(args []string) error {
 }
 
 func cmdWhitelist(args []string) error {
-	if len(args) > 0 { // só mostra; editar é no arquivo (não finge que "add" funciona)
-		return fmt.Errorf("whitelist: argumento inesperado %q — edite %s (um caminho por linha)", args[0], clean.WhitelistPath())
+	if len(args) > 0 { // display only; editing is done in the file (we don't pretend "add" works)
+		return fmt.Errorf("whitelist: unexpected argument %q — edit %s (one path per line)", args[0], clean.WhitelistPath())
 	}
 	wl, err := clean.LoadWhitelist()
 	if err != nil {
@@ -895,21 +895,21 @@ func cmdWhitelist(args []string) error {
 	}
 	fmt.Printf("Whitelist: %s\n", clean.WhitelistPath())
 	if len(wl.Entries) == 0 {
-		fmt.Println("  (vazia — nenhum caminho protegido além das regras internas)")
-		fmt.Println("\nPara proteger um caminho, crie o arquivo com um caminho por linha:")
+		fmt.Println("  (empty — no protected paths beyond the built-in rules)")
+		fmt.Println("\nTo protect a path, create the file with one path per line:")
 		fmt.Printf("  mkdir -p ~/.config/tatu && echo '~/Library/Caches/KeepMe' > %s\n", clean.WhitelistPath())
 		return nil
 	}
 	for _, e := range wl.Entries {
 		fmt.Printf("  %s\n", ui.Safe(e))
 	}
-	fmt.Println("\nAlvos que conflitem com essas entradas são mantidos (nunca limpos).")
+	fmt.Println("\nTargets that conflict with these entries are kept (never cleaned).")
 	return nil
 }
 
 func cmdHistory(args []string) error {
 	fs := flag.NewFlagSet("history", flag.ExitOnError)
-	asJSON := fs.Bool("json", false, "saída JSON estável")
+	asJSON := fs.Bool("json", false, "stable JSON output")
 	fs.Parse(args)
 	if err := noArgs(fs, "history"); err != nil {
 		return err

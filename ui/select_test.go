@@ -2,19 +2,19 @@ package ui
 
 import "testing"
 
-// Enter CONFIRMA: sai sem abortar, mantendo as marcações.
+// Enter CONFIRMS: exits without aborting, keeping the checked items.
 func TestKeyEnterConfirms(t *testing.T) {
 	s := &selectState{items: []SelectItem{{Label: "a"}, {Label: "b"}}, checked: make([]bool, 2)}
 	s.checked[0] = true
 	if !handleSelectKey(s, []byte{13}) {
-		t.Fatal("enter deveria encerrar")
+		t.Fatal("enter should exit")
 	}
 	if s.aborted {
-		t.Fatal("enter NÃO é aborto")
+		t.Fatal("enter is NOT an abort")
 	}
 }
 
-// q, Esc, Ctrl-C e Ctrl-D ABORTAM: nada marcado pode executar.
+// q, Esc, Ctrl-C and Ctrl-D ABORT: nothing checked may run.
 func TestKeysAbort(t *testing.T) {
 	for name, key := range map[string][]byte{
 		"q":      {'q'},
@@ -24,32 +24,32 @@ func TestKeysAbort(t *testing.T) {
 	} {
 		s := &selectState{items: []SelectItem{{Label: "a"}}, checked: []bool{true}}
 		if !handleSelectKey(s, key) {
-			t.Fatalf("%s deveria encerrar", name)
+			t.Fatalf("%s should exit", name)
 		}
 		if !s.aborted {
-			t.Fatalf("%s deveria marcar aborted", name)
+			t.Fatalf("%s should set aborted", name)
 		}
 	}
 }
 
-// Espaço alterna marcação; item Disabled não marca.
+// Space toggles the check; a Disabled item does not toggle.
 func TestKeySpaceToggles(t *testing.T) {
 	s := &selectState{
-		items:   []SelectItem{{Label: "ok"}, {Label: "no", Disabled: true, Hint: "rodando"}},
+		items:   []SelectItem{{Label: "ok"}, {Label: "no", Disabled: true, Hint: "running"}},
 		checked: make([]bool, 2),
 	}
 	handleSelectKey(s, []byte{' '})
 	if !s.checked[0] {
-		t.Fatal("espaço deveria marcar o item 0")
+		t.Fatal("space should check item 0")
 	}
 	handleSelectKey(s, []byte{'j'})
 	handleSelectKey(s, []byte{' '})
 	if s.checked[1] {
-		t.Fatal("item disabled não pode ser marcado")
+		t.Fatal("a disabled item cannot be checked")
 	}
 }
 
-// 'a' marca todas as visíveis (respeitando Disabled).
+// 'a' checks all visible items (respecting Disabled).
 func TestKeyAMarksVisible(t *testing.T) {
 	s := &selectState{
 		items:   []SelectItem{{Label: "a"}, {Label: "b"}, {Label: "c", Disabled: true}},
@@ -61,7 +61,7 @@ func TestKeyAMarksVisible(t *testing.T) {
 	}
 }
 
-// Busca filtra por label e por detail (bundle id).
+// Search filters by label and by detail (bundle id).
 func TestSearchFilter(t *testing.T) {
 	s := &selectState{
 		items: []SelectItem{
@@ -77,7 +77,7 @@ func TestSearchFilter(t *testing.T) {
 	}
 	vis := s.visible()
 	if len(vis) != 1 || s.items[vis[0]].Label != "Battle.net" {
-		t.Fatalf("busca por 'battle': vis=%v", vis)
+		t.Fatalf("search for 'battle': vis=%v", vis)
 	}
 	s2 := &selectState{
 		items:   []SelectItem{{Label: "Arc", Detail: "company.thebrowser.Browser"}},
@@ -88,11 +88,11 @@ func TestSearchFilter(t *testing.T) {
 		handleSelectKey(s2, []byte{byte(ch)})
 	}
 	if len(s2.visible()) != 1 {
-		t.Fatal("busca deveria casar o detail (bundle id)")
+		t.Fatal("search should match the detail (bundle id)")
 	}
 }
 
-// setas/j/k movem o cursor dentro dos visíveis.
+// arrows/j/k move the cursor within the visible items.
 func TestCursorMovement(t *testing.T) {
 	s := &selectState{
 		items:   []SelectItem{{Label: "a"}, {Label: "b"}, {Label: "c"}},
@@ -108,8 +108,8 @@ func TestCursorMovement(t *testing.T) {
 	if s.cursor != 0 {
 		t.Fatalf("cursor = %d, want 0", s.cursor)
 	}
-	handleSelectKey(s, []byte{'k'}) // clamp no topo
+	handleSelectKey(s, []byte{'k'}) // clamp at the top
 	if s.cursor != 0 {
-		t.Fatalf("cursor deveria clampar em 0")
+		t.Fatalf("cursor should clamp at 0")
 	}
 }

@@ -1,4 +1,4 @@
-// Package core implementa os primitivos de segurança compartilhados por
-// todos os comandos: validação de caminhos, roteamento para a Lixeira e
-// log de operações. Toda deleção do projeto passa por aqui.
+// Package core implements the safety primitives shared by every command:
+// path validation, routing to the Trash and the operations log. Every
+// deletion in the project goes through here.
 package core

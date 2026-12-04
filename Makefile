@@ -1,7 +1,7 @@
 .PHONY: build test vet fmt install clean test-install
 
 BIN := bin/tatu
-# Default sem sudo (mesma filosofia do install.sh). Para /usr/local/bin:
+# Default without sudo (same philosophy as install.sh). For /usr/local/bin:
 #   sudo make install PREFIX=/usr/local/bin
 PREFIX ?= $(HOME)/.local/bin
 
@@ -11,7 +11,7 @@ build:
 test:
 	go test -race ./...
 
-test-install: ## instalador de ponta a ponta contra release local (file://)
+test-install: ## end-to-end installer against a local release (file://)
 	scripts/test-install.sh
 
 vet:
@@ -23,12 +23,12 @@ fmt:
 install: build
 	@mkdir -p $(PREFIX)
 	install -m 0755 $(BIN) $(PREFIX)/tatu
-	@echo "→ instalado: $(PREFIX)/tatu"
+	@echo "→ installed: $(PREFIX)/tatu"
 	@case ":$$PATH:" in *":$(PREFIX):"*) ;; \
-	  *) echo "⚠  $(PREFIX) não está no PATH. Adicione ao ~/.zshrc:"; \
+	  *) echo "⚠  $(PREFIX) is not in PATH. Add it to ~/.zshrc:"; \
 	     echo "      export PATH=\"$$HOME/.local/bin:$$PATH\"" ;; esac
 
-app: ## monta app/TatuBar/app/TatuBar.app
+app: ## build app/TatuBar/app/TatuBar.app
 	./app/build-app.sh
 
 clean:

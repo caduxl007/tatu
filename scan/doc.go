@@ -1,6 +1,6 @@
-// Package scan mede tamanhos de diretórios de forma concorrente, com
-// deadline total e resultado parcial explícito (scan_status
-// complete/partial/unavailable). Entry.ModTime é a atividade mais
-// recente do subtree — base das regras de idade. Skip lists evitam
-// dupla contagem de subtrees reivindicados por targets específicos.
+// Package scan measures directory sizes concurrently, with an overall
+// deadline and an explicit partial result (scan_status
+// complete/partial/unavailable). Entry.ModTime is the most recent
+// activity in the subtree — the basis of the age rules. Skip lists avoid
+// double-counting subtrees claimed by more specific targets.
 package scan

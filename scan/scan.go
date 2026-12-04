@@ -1,5 +1,5 @@
-// Package scan mede tamanhos de diretórios de forma concorrente,
-// com deadline total e resultado parcial explícito.
+// Package scan measures directory sizes concurrently, with an overall
+// deadline and an explicit partial result.
 package scan
 
 import (
@@ -12,18 +12,18 @@ import (
 	"time"
 )
 
-// Status informa a completude do scan.
+// Status reports how complete the scan is.
 type Status string
 
 const (
 	StatusComplete    Status = "complete"
-	StatusPartial     Status = "partial"     // deadline atingido, dados parciais
-	StatusUnavailable Status = "unavailable" // nem conseguiu começar
+	StatusPartial     Status = "partial"     // deadline hit, partial data
+	StatusUnavailable Status = "unavailable" // could not even start
 )
 
-// Entry é um diretório/arquivo medido. ModTime é a atividade MAIS RECENTE
-// vista dentro do subtree (não a do próprio diretório): é ela que decide
-// idade real para regras tipo "idle há X dias".
+// Entry is a measured directory/file. ModTime is the MOST RECENT activity
+// seen inside the subtree (not the directory's own): it is what decides
+// real age for rules like "idle for X days".
 type Entry struct {
 	Name    string    `json:"name"`
 	Path    string    `json:"path"`
@@ -31,13 +31,13 @@ type Entry struct {
 	IsDir   bool      `json:"is_dir"`
 	Files   int64     `json:"files"`
 	ModTime time.Time `json:"mod_time,omitempty"`
-	// Partial: alguma parte do subtree não pôde ser lida (permissão, sumiu
-	// no meio). Tamanho e idade são só da parte legível — nunca decide
-	// deleção (regra 8).
+	// Partial: some part of the subtree could not be read (permission,
+	// vanished midway). Size and age cover only the readable part — it
+	// never drives deletion (rule 8).
 	Partial bool `json:"partial,omitempty"`
 }
 
-// Result é o relatório de um scan.
+// Result is a scan report.
 type Result struct {
 	Path       string  `json:"path"`
 	Status     Status  `json:"scan_status"`
@@ -46,27 +46,27 @@ type Result struct {
 	TotalFiles int64   `json:"total_files"`
 }
 
-// Dir mede um único diretório (tamanho recursivo, sem filhos listados).
+// Dir measures a single directory (recursive size, children not listed).
 func Dir(path string) Entry {
 	return DirWithSkips(path, nil)
 }
 
-// ProgressFn recebe o running total durante o walk. Chamada a cada
-// progressEvery arquivos — o chamador faz o throttle visual.
+// ProgressFn receives the running total during the walk. Called every
+// progressEvery files — the caller does the visual throttling.
 type ProgressFn func(e Entry)
 
 const progressEvery = 512
 
-// DirWithSkips mede um diretório pulando os subdiretórios (caminhos
-// absolutos) listados em skips — usado para não medir duas vezes
-// subtrees já reivindicados por targets mais específicos.
+// DirWithSkips measures a directory skipping the subdirectories (absolute
+// paths) listed in skips — used to avoid measuring twice subtrees already
+// claimed by more specific targets.
 func DirWithSkips(path string, skips []string) Entry {
 	return DirWithSkipsProgress(context.Background(), path, skips, nil)
 }
 
-// DirWithSkipsProgress é DirWithSkips com contexto de cancelamento e
-// callback de progresso. Cancelado, devolve o que mediu até ali
-// (parcial honesto — fs.SkipAll encerra o walk sem erro).
+// DirWithSkipsProgress is DirWithSkips with a cancellation context and a
+// progress callback. When cancelled, it returns what it measured so far
+// (honest partial — fs.SkipAll ends the walk without an error).
 func DirWithSkipsProgress(ctx context.Context, path string, skips []string, onProgress ProgressFn) Entry {
 	e := Entry{Name: filepath.Base(path), Path: path, IsDir: true}
 	skip := make(map[string]struct{}, len(skips))
@@ -78,7 +78,7 @@ func DirWithSkipsProgress(ctx context.Context, path string, skips []string, onPr
 			return fs.SkipAll
 		}
 		if err != nil || d == nil {
-			e.Partial = true // medição continua, mas fica marcada
+			e.Partial = true // measurement continues, but is marked
 			return nil
 		}
 		if p != path {
@@ -107,8 +107,8 @@ func DirWithSkipsProgress(ctx context.Context, path string, skips []string, onPr
 	return e
 }
 
-// Tree escaneia os filhos diretos de root concorrentemente com deadline.
-// Nunca retorna erro: degrada para partial/unavailable.
+// Tree scans the direct children of root concurrently with a deadline.
+// It never returns an error: it degrades to partial/unavailable.
 func Tree(ctx context.Context, root string, budget time.Duration) *Result {
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
@@ -123,7 +123,7 @@ func Tree(ctx context.Context, root string, budget time.Duration) *Result {
 	var (
 		wg   sync.WaitGroup
 		mu   sync.Mutex
-		sem  = make(chan struct{}, 8) // concorrência limitada
+		sem  = make(chan struct{}, 8) // bounded concurrency
 		done atomic.Bool
 	)
 
@@ -147,7 +147,7 @@ func Tree(ctx context.Context, root string, budget time.Duration) *Result {
 			if ctx.Err() != nil {
 				return
 			}
-			e := DirWithSkipsProgress(ctx, full, nil, nil) // respeita o prazo DENTRO do walk (ADR-005)
+			e := DirWithSkipsProgress(ctx, full, nil, nil) // honours the deadline INSIDE the walk (ADR-005)
 			e.IsDir = isDir
 			mu.Lock()
 			res.Entries = append(res.Entries, e)

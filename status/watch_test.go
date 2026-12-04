@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Watch emite snapshots até cancelamento; mínimo é respeitado.
+// Watch emits snapshots until cancelled; the minimum is respected.
 func TestWatchEmitsAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var n int
@@ -14,24 +14,24 @@ func TestWatchEmitsAndStops(t *testing.T) {
 	err := Watch(ctx, MinInterval, func(s *Snapshot) {
 		n++
 		if s.Time.IsZero() {
-			t.Error("snapshot sem timestamp")
+			t.Error("snapshot without a timestamp")
 		}
 		if n == 3 {
 			cancel()
 		}
 	})
 	if err != nil {
-		t.Fatalf("Watch retornou erro: %v", err)
+		t.Fatalf("Watch returned an error: %v", err)
 	}
 	if n != 3 {
-		t.Fatalf("emitidos %d snapshots, want 3", n)
+		t.Fatalf("emitted %d snapshots, want 3", n)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("watch demorou demais para cancelar: %v", elapsed)
+		t.Fatalf("watch took too long to cancel: %v", elapsed)
 	}
 }
 
-// Intervalo abaixo do mínimo é clampado (não trava, não hammera).
+// An interval below the minimum is clamped (no hang, no hammering).
 func TestWatchClampsInterval(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var n int
@@ -46,9 +46,9 @@ func TestWatchClampsInterval(t *testing.T) {
 	}
 }
 
-// Callback lento (> intervalo): ticker e cancelamento ficam prontos juntos
-// e o select escolhia ao acaso — emitia DEPOIS do cancel. Repete para
-// tornar a corrida (50% por rodada) praticamente certa sem a correção.
+// Slow callback (> interval): ticker and cancellation become ready together
+// and select used to pick at random — it emitted AFTER the cancel. Repeats
+// to make the race (50% per round) practically certain without the fix.
 func TestWatchNeverEmitsAfterCancel(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -59,7 +59,7 @@ func TestWatchNeverEmitsAfterCancel(t *testing.T) {
 			cancel()
 		})
 		if n != 1 {
-			t.Fatalf("rodada %d: emitiu %d snapshots após cancelar no primeiro", i, n)
+			t.Fatalf("round %d: emitted %d snapshots after cancelling on the first", i, n)
 		}
 	}
 }

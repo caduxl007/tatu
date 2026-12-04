@@ -9,20 +9,20 @@ import (
 	"github.com/caduxl007/tatu/core"
 )
 
-// Embutidor com Options.HomeDir: plano, execução e oplog usam o home
-// INJETADO, nunca o do processo — senão o preview valida um caminho e a
-// ação outro (ADR-014).
+// An embedder with Options.HomeDir: plan, execution and oplog use the
+// INJECTED home, never the process's — otherwise the preview validates one
+// path and the action another (ADR-014).
 func TestHomeDirInjectedPlanMatchesExecute(t *testing.T) {
-	procHome := newHome(t) // $HOME do processo
-	injHome := t.TempDir() // home do embutidor
+	procHome := newHome(t) // the process $HOME
+	injHome := t.TempDir() // the embedder's home
 	injCache := seedCache(t, injHome, "Library/Caches/Inj", 100)
 	procCache := seedCache(t, procHome, "Library/Caches/Proc", 100)
 
 	opts := Options{HomeDir: injHome}
 	targets := []Target{
-		// absoluto sob o home injetado: válido para o embutidor
+		// absolute under the injected home: valid for the embedder
 		{ID: "inj", Kind: KindUserCache, Label: "Inj", Path: injCache},
-		// absoluto sob o home do PROCESSO: fora do home injetado
+		// absolute under the PROCESS home: outside the injected home
 		{ID: "proc", Kind: KindUserCache, Label: "Proc", Path: procCache},
 	}
 	plan, err := PlanWithOpts(context.Background(), targets, opts)
@@ -34,10 +34,10 @@ func TestHomeDirInjectedPlanMatchesExecute(t *testing.T) {
 		byID[it.Target.ID] = it
 	}
 	if it := byID["inj"]; it.Error != "" || it.Size != 100 {
-		t.Fatalf("target sob o home injetado deveria ser válido e medido: %+v", it)
+		t.Fatalf("target under the injected home should be valid and measured: %+v", it)
 	}
 	if it := byID["proc"]; it.Error == "" {
-		t.Fatalf("target fora do home injetado deveria ser recusado JÁ no plano: %+v", it)
+		t.Fatalf("target outside the injected home should be refused ALREADY in the plan: %+v", it)
 	}
 
 	log, _ := core.NewOpLogAt(filepath.Join(injHome, "ops.log"))
@@ -66,21 +66,21 @@ func TestHomeDirInjectedOplogPaths(t *testing.T) {
 	}
 	for _, r := range recs {
 		if !strings.HasPrefix(r.Path, injHome) {
-			t.Errorf("oplog registrou caminho fora do home injetado: %+v", r)
+			t.Errorf("oplog recorded a path outside the injected home: %+v", r)
 		}
 	}
 }
 
-// HOME ausente: WhitelistPath virava ".config/tatu/whitelist" relativo —
-// quase sempre inexistente, então a whitelist ficava VAZIA em silêncio.
+// HOME missing: WhitelistPath became a relative ".config/tatu/whitelist" —
+// almost always nonexistent, so the whitelist silently ended up EMPTY.
 func TestPlanFailsClosedWithUnsafeHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	if _, err := Plan(DefaultTargets()); err == nil {
-		t.Error("HOME ausente: plano deveria falhar (whitelist não localizável)")
+		t.Error("HOME missing: plan should fail (whitelist not locatable)")
 	}
-	for _, home := range []string{"/", "relativo"} {
+	for _, home := range []string{"/", "relative"} {
 		if _, err := PlanWithOpts(context.Background(), DefaultTargets(), Options{HomeDir: home}); err == nil {
-			t.Errorf("HomeDir %q: plano deveria falhar", home)
+			t.Errorf("HomeDir %q: plan should fail", home)
 		}
 	}
 }
